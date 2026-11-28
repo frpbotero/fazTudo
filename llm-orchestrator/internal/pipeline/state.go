@@ -67,6 +67,12 @@ type Step struct {
 	// Validation is a gate's final outcome, recorded on the gate's own step;
 	// empty on steps that judge nothing.
 	Validation Validation `json:"validation,omitempty"`
+	// Executable marks the outcome of a gate that runs commands (the project
+	// checks, the migration checks, a benchmark). Soft marks an outcome that
+	// is not an approval but has no executable failure behind it: a review's
+	// open issues or a judgment without evidence.
+	Executable bool `json:"executable,omitempty"`
+	Soft       bool `json:"soft,omitempty"`
 	// Checks and Findings are the results of an executable gate.
 	Checks   []quality.Result  `json:"checks,omitempty"`
 	Findings []quality.Finding `json:"findings,omitempty"`
@@ -116,6 +122,9 @@ type StoryRun struct {
 	// from the story text across attempts.
 	Readiness *Readiness        `json:"readiness,omitempty"`
 	Answers   []PendingDecision `json:"answers,omitempty"`
+	// DecisionRound marks a story the decision round already asked about:
+	// the questions it raises later are assumed, not asked.
+	DecisionRound bool `json:"decision_round,omitempty"`
 	// Change is the story's kind (ChangeBug, ChangeFeature, ChangeRefactor or
 	// ChangeTrivial), which decides what proves it; ChangeReason justifies a
 	// trivial one.
@@ -196,6 +205,9 @@ type Run struct {
 	Operations []Operation  `json:"operations,omitempty"`
 	// ResumeChecks are why the last resume redid what it redid.
 	ResumeChecks []Invalidation `json:"resume_checks,omitempty"`
+	// Stack is the run's review stack, once a story approved with
+	// reservations opened it.
+	Stack *Stack `json:"stack,omitempty"`
 	// Delivery is where the run's delivery package was written.
 	Delivery *Delivery `json:"delivery,omitempty"`
 	// Usage is what the run spent, as observed.

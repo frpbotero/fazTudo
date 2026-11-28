@@ -79,6 +79,11 @@ type Issue struct {
 	// InfraReason says why a failure is the machine's, when it is not a
 	// time-out: a service the commands need was down.
 	InfraReason string `json:"infra_reason,omitempty"`
+	// Human marks an issue the gate itself says no agent can settle by
+	// editing the repository: it needs a command outside the project's, a
+	// credential, an external service or a business decision. It goes to a
+	// person, never to a fixer.
+	Human bool `json:"human,omitempty"`
 	// Origin tells a failing command's issue against the story's baseline:
 	// "preexistente" (it already failed before the story) or "nova".
 	Origin string `json:"origin,omitempty"`

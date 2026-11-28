@@ -43,11 +43,15 @@ func runConsole(args []string, input io.Reader, out, errOut io.Writer) int {
 
   faztudo run --file US.md [--repo DIR] [--story ID | --stories ID,ID] [--real]
   faztudo stories parse --file US.md [--detect-model --real]
+  faztudo doctor [--repo DIR] [--static] [--json]
   faztudo status [--repo DIR] [--json]
   faztudo logs [--repo DIR]
     faztudo stop | resume | retry --story N --step ID [--repo DIR]
+  faztudo revalidate --story N [--repo DIR]
   faztudo why --story N [--repo DIR] [--json]
+  faztudo decisions [--repo DIR] [--json]
   faztudo answer --story N --answers "resposta 1 | resposta 2" [--repo DIR]
+  faztudo answer --file RESPOSTAS.json [--repo DIR]
   faztudo reconcile [--repo DIR]
   faztudo review-log --story N --minutes M [--rework M] [--note TEXTO] [--repo DIR]
   faztudo repo show | set --path DIR | discovery-reset | branches | base --path . --id BRANCH
@@ -58,6 +62,7 @@ func runConsole(args []string, input io.Reader, out, errOut io.Writer) int {
   faztudo commit show --id HASH
   faztudo health areas [--repo DIR] [--json]
   faztudo health run --area CAMINHO [--repo DIR] [--comments] [--tests] [--rounds N] [--real]
+  faztudo replay --file JOURNAL.json [--stack] [--json]
   faztudo tui [--repo DIR]
 
 Use --config ARQUIVO para escolher a configuração. Use --file - para ler da entrada padrão.
@@ -72,6 +77,8 @@ run e health run usam simulação por padrão; --real permite execução real e 
 		return consoleTUI(args[1:], input, out, errOut)
 	case "health":
 		return consoleHealth(args[1:], input, out, errOut)
+	case "replay":
+		return consoleReplay(args[1:], input, out, errOut)
 	default:
 		return consoleAction(args, input, out, errOut)
 	}

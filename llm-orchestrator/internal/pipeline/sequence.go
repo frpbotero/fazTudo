@@ -291,11 +291,17 @@ type resumePoint struct {
 	si      int
 	stageAt int
 	started time.Time
+	// checkout says the story's branch must be checked out first: the story
+	// had finished and the repository went back to the base.
+	checkout bool
 }
 
 // runWaves develops the stories wave by wave; stories already finished (by an
 // earlier attempt) are kept.
 func (o *Orchestrator) runWaves(ctx context.Context, ss *session, opts StartOptions, waves [][]int, resume *resumePoint) bool {
+	if si := o.firstUnfinished(waves); si >= 0 && !o.setupEnvironment(ctx, ss, si) {
+		return false
+	}
 	for _, wave := range waves {
 		var ok bool
 		if len(wave) > 1 && (canIsolate(ss) || ss.dry) {
@@ -319,6 +325,12 @@ func (o *Orchestrator) runStoriesInPlace(ctx context.Context, ss *session, opts 
 			o.skipStory(si, reason)
 			continue
 		}
+		if !o.resetEnvironment(ctx, ss, si) {
+			return false
+		}
+		if resume != nil && resume.si == si && resume.checkout && !o.checkoutStory(ctx, ss, si) {
+			return false
+		}
 		st, startAt, fresh := o.storyTask(ss, opts, si, resume)
 		if !o.developStoryFrom(ctx, ss, st, startAt, fresh) {
 			return false
@@ -334,7 +346,10 @@ func (o *Orchestrator) runStoriesInPlace(ctx context.Context, ss *session, opts 
 // storyTask prepares a story: resumed from its failed stage or started anew.
 func (o *Orchestrator) storyTask(ss *session, opts StartOptions, si int, resume *resumePoint) (st *storyState, startAt int, fresh bool) {
 	if resume != nil && resume.si == si {
-		return o.restoreStoryState(si, resume.started, opts, ss), resume.stageAt, false
+		// A story stopped before its branch existed (the environment failed
+		// first) still needs one: it is never developed on the base.
+		needsBranch := resume.stageAt == 0 && o.storyBranch(si) == ""
+		return o.restoreStoryState(si, resume.started, opts, ss), resume.stageAt, needsBranch
 	}
 	// The file system's clock: the story's changed files are those stamped
 	// after this, and a time.Now() could postdate the first agent's writes.
@@ -412,6 +427,10 @@ type storyLane struct {
 // runStoriesInParallel develops a wave's stories at the same time, each on its
 // own branch and worktree, then integrates them.
 func (o *Orchestrator) runStoriesInParallel(ctx context.Context, ss *session, opts StartOptions, wave []int, resume *resumePoint) bool {
+	// The wave shares one test state: it is cleaned once, before the lanes.
+	if si := o.firstUnfinished([][]int{wave}); si >= 0 && !o.resetEnvironment(ctx, ss, si) {
+		return false
+	}
 	lanes, cleanup, err := o.openLanes(ctx, ss, opts, wave, resume)
 	defer cleanup()
 	if err != nil {
@@ -598,6 +617,14 @@ func (o *Orchestrator) integrateWave(ctx context.Context, ss *session, opts Star
 		if run.Integration == IntegrationBlocked || run.Status == StepWaiting {
 			continue // already kept out by an unmet dependency, or not developed yet
 		}
+		if run.Validation == ValidationReserved && ss.policy.StackReservations() {
+			// Approved with reservations: the wave goes to the review stack.
+			if !o.openStack(ctx, ss) {
+				return false
+			}
+			candidates = append(candidates, si)
+			continue
+		}
 		if reason := promotable(run, ss.policy); reason != "" {
 			o.markIntegration(si, IntegrationBlocked, reason)
 			o.logf(LevelWarn, "%s fica fora da integração: %s. A branch %s fica para revisão.", run.Title, reason, run.Branch)
@@ -658,7 +685,7 @@ func (o *Orchestrator) integrateWave(ctx context.Context, ss *session, opts Star
 	if !o.mergeIntoBase(ctx, ss, strings.Join(labels, ", "), &p, merged) {
 		return false
 	}
-	p.Status = IntegrationIntegrated
+	p.Status, p.Reason = o.landed(ss, merged)
 	o.recordPromotion(p, merged)
 	o.updateGraph(ctx, ss) // the next wave sees the code just integrated
 	return true

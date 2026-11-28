@@ -82,6 +82,9 @@ type Orchestrator struct {
 	// staleBranches are the branches of stories that start over, to remove
 	// when empty once the resumed run has its repository.
 	staleBranches []string
+	// checkout tells the next retryExecute to check out the story's branch
+	// first: a revalidation of a story that had finished.
+	checkout bool
 	// baselines caches the baselines by commit and commands, so the stories
 	// of a wave starting from the same commit share one.
 	baselines  sync.Map
@@ -367,6 +370,24 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 		return err
 	}
 
+	o.restartStoryLocked(story, stageAt, unlock, false, func(previous StoryRun) {
+		for _, inv := range invs {
+			o.logf(LevelWarn, "Retomada: %s; refazendo a partir de %s.", inv.Reason, o.stages[inv.From].Title)
+		}
+		if stageAt < requested {
+			o.logf(LevelInfo, "Resultados salvos antes de %s continuam valendo; os seguintes são refeitos.", o.stages[stageAt].Title)
+		}
+		o.logf(LevelInfo, "Refazendo %q a partir de %s.", previous.Title, o.stages[stageAt].Title)
+	})
+	return nil
+}
+
+// restartStoryLocked continues story from stage stageAt: the stages before
+// it are kept, the ones from it on are rebuilt, and the stories not finished
+// (or skipped for a dependency) go back to pending. checkout switches the
+// repositories to the story's branch first. Caller holds o.mu and the
+// repository lock, whose unlock runs when the run ends; o.mu is released.
+func (o *Orchestrator) restartStoryLocked(story, stageAt int, unlock func(), checkout bool, announce func(previous StoryRun)) {
 	// Keep stable artifacts before the retry point and rebuild the rest of the
 	// observable plan. This also removes stale dynamic correction rounds.
 	previous := o.run.Stories[story]
@@ -410,6 +431,7 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 	o.run.Validation = ""
 	o.run.FinishedAt = nil
 	o.run.Current = story
+	o.checkout = checkout
 	o.isJournalOwner = true
 	ctx, cancel := context.WithCancel(context.Background())
 	o.cancel = cancel
@@ -420,13 +442,7 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 	o.mu.Unlock()
 	o.notify()
 	o.logCustomPrompts(customized)
-	for _, inv := range invs {
-		o.logf(LevelWarn, "Retomada: %s; refazendo a partir de %s.", inv.Reason, o.stages[inv.From].Title)
-	}
-	if stageAt < requested {
-		o.logf(LevelInfo, "Resultados salvos antes de %s continuam valendo; os seguintes são refeitos.", o.stages[stageAt].Title)
-	}
-	o.logf(LevelInfo, "Refazendo %q a partir de %s.", previous.Title, o.stages[stageAt].Title)
+	announce(previous)
 
 	go func() {
 		defer close(done)
@@ -436,7 +452,6 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 		o.sweepRun(o.ws.Path(), opts.DryRun)
 		o.retryExecute(ctx, opts, story, stageAt, started)
 	}()
-	return nil
 }
 
 // isResumableLocked reports whether the last run stopped before the end:
@@ -520,7 +535,10 @@ type session struct {
 	// instructions are the repository's agent instruction files.
 	instructions string
 	// bases are the branches the run started from; waves merge into them.
-	bases map[string]string
+	// Once a review stack opens they are the stack's branches, and realBases
+	// keeps the ones the run started from.
+	bases     map[string]string
+	realBases map[string]string
 }
 
 func (ss *session) rules() rules {
@@ -594,9 +612,10 @@ func (o *Orchestrator) execute(ctx context.Context, repo string, opts StartOptio
 	}
 
 	waves, ok := o.analyzeSequence(ctx, ss, opts)
-	if !ok || !o.runWaves(ctx, ss, opts, waves, nil) {
+	if !ok || !o.decisionRound(ctx, ss, opts) || !o.runWaves(ctx, ss, opts, waves, nil) {
 		return
 	}
+	o.leaveStack(ctx, ss)
 	o.finishSucceeded("Pipeline concluído. Todos os agentes entregaram seus artefatos.")
 }
 
@@ -649,7 +668,13 @@ func (o *Orchestrator) closeStory(ss *session, st *storyState, total int) {
 		if slices.ContainsFunc(r.Acceptance, func(a ScenarioResult) bool { return a.Status == ScenarioInvalidated }) {
 			r.Validation = worseValidation(r.Validation, ValidationInconclusive)
 		}
-		if (missingNote != "" || r.Validation == ValidationInconclusive) && r.Status == StepDone {
+		if ss.policy.StackReservations() && missingNote == "" && reservedOnly(r.Steps) &&
+			(r.Validation == ValidationFailed || r.Validation == ValidationInconclusive) {
+			// Commands, migrations and required stages all passed: what is
+			// left is a review's, for a person to settle.
+			r.Validation = ValidationReserved
+		}
+		if (missingNote != "" || r.Validation == ValidationInconclusive || r.Validation == ValidationReserved) && r.Status == StepDone {
 			r.Status = StepWarning
 		}
 	})
@@ -717,11 +742,24 @@ func (o *Orchestrator) retryExecute(ctx context.Context, opts StartOptions, stor
 		waves = sequentialWaves(len(opts.Stories))
 	}
 	from := slices.IndexFunc(waves, func(w []int) bool { return slices.Contains(w, story) })
-	resume := &resumePoint{si: story, stageAt: stageAt, started: started}
+	o.mu.Lock()
+	checkout := o.checkout
+	o.checkout = false
+	o.mu.Unlock()
+	resume := &resumePoint{si: story, stageAt: stageAt, started: started, checkout: checkout}
 	if stageAt < 0 {
 		resume = nil // the story starts over, on a new branch
 	}
+	// A story continuing where it failed is on its own branch already.
+	if !o.resumeStack(ctx, ss, resume != nil && !checkout) {
+		return
+	}
 	if !o.runWaves(ctx, ss, opts, waves[max(from, 0):], resume) {
+		return
+	}
+	o.leaveStack(ctx, ss)
+	if checkout {
+		o.finishSucceeded("Pipeline concluído após revalidar a US sobre o código já feito.")
 		return
 	}
 	o.finishSucceeded(retryFinish(stageAt))

@@ -27,6 +27,10 @@ const (
 	// IntegrationBlocked means the story was kept out of the base: its branch
 	// stays for review and the stories depending on it do not run.
 	IntegrationBlocked Integration = "blocked"
+	// IntegrationStacked means the story is in the run's review stack, a
+	// FazTudo branch the following stories build on, and not in the base: it
+	// was approved with reservations, or was built on a story that was.
+	IntegrationStacked Integration = "stacked"
 	// IntegrationPartial means some repositories took the story and others
 	// did not: nothing was reset, the run stops and Reconcile completes it.
 	IntegrationPartial Integration = "partial"
@@ -86,6 +90,8 @@ func promotable(st StoryRun, policy workspace.Policy) string {
 		return "validação reprovada"
 	case ValidationInconclusive:
 		return "validação inconclusiva"
+	case ValidationReserved:
+		return "aprovada com ressalvas, sem pilha de revisão para recebê-la"
 	}
 	if policy.PromoteUnverified {
 		return ""
@@ -166,6 +172,14 @@ func (o *Orchestrator) promoteStory(ctx context.Context, ss *session, st *storyS
 	label := storyLabel(st.sc.Story)
 	p := Promotion{Stories: []string{label}, Branch: from, started: time.Now()}
 	reason := promotable(o.storyRun(st.si), ss.policy)
+	if o.storyRun(st.si).Validation == ValidationReserved && ss.policy.StackReservations() {
+		// Approved with reservations: it goes to the review stack, which
+		// stands in for the base from here on.
+		if !o.openStack(ctx, ss) {
+			return false
+		}
+		reason = ""
+	}
 	if reason == "" && (st.verifiedAt.IsZero() || len(o.changedFiles(ss, st.verifiedAt)) > 0) {
 		var alive bool
 		if p.Checks, reason, alive = o.verifyCandidate(ctx, ss, label); !alive {
@@ -185,7 +199,7 @@ func (o *Orchestrator) promoteStory(ctx context.Context, ss *session, st *storyS
 	if !o.mergeIntoBase(ctx, ss, st.sc.Story.Title, &p, []int{st.si}) {
 		return false
 	}
-	p.Status = IntegrationIntegrated
+	p.Status, p.Reason = o.landed(ss, []int{st.si})
 	o.recordPromotion(p, []int{st.si})
 	return true
 }
@@ -269,7 +283,7 @@ func (o *Orchestrator) unmetDependencyLocked(si int, list []stories.Story) strin
 			return fmt.Sprintf("%s %s, cuja integração ficou parcial", dependsPrefix, name)
 		case dep.Integration == IntegrationBlocked || dep.Status == StepSkipped:
 			return fmt.Sprintf("%s %s, que não entrou na base", dependsPrefix, name)
-		case o.run.Bases["."] != "" && dep.Integration != IntegrationIntegrated:
+		case o.run.Bases["."] != "" && dep.Integration != IntegrationIntegrated && dep.Integration != IntegrationStacked:
 			// The dependent builds on the base: what it needs must be there,
 			// in an approved and identified snapshot.
 			return fmt.Sprintf("%s %s, que ainda não está na base", dependsPrefix, name)
@@ -302,7 +316,7 @@ func (o *Orchestrator) dependencySnapshots(si int, list []stories.Story) map[str
 		label := storyLabel(list[d])
 		for i := len(o.run.Promotions) - 1; i >= 0; i-- {
 			p := o.run.Promotions[i]
-			if p.Status == IntegrationIntegrated && slices.Contains(p.Stories, label) {
+			if (p.Status == IntegrationIntegrated || p.Status == IntegrationStacked) && slices.Contains(p.Stories, label) {
 				out[label] = p.Commit
 				break
 			}
@@ -382,6 +396,10 @@ func (o *Orchestrator) mergeIntoBase(ctx context.Context, ss *session, label str
 		return false
 	}
 	o.recordOperation(Operation{Key: key, Kind: "merge-base", Target: ss.bases["."], Result: sha})
+	if ss.realBases != nil {
+		o.logf(LevelSuccess, "%s entrou na pilha de revisão (%s); a base não foi alterada.", label, ss.bases["."])
+		return true
+	}
 	o.logf(LevelSuccess, "%s integrada na branch base (%s).", label, baseLabels(ctx, ss.git))
 	return true
 }

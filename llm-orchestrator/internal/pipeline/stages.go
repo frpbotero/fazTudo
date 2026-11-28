@@ -192,6 +192,8 @@ const verdictInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n"
 	"\"category\": \"comportamento\" | \"segurança\" | \"teste\" | \"estrutura\" | \"estilo\", " +
 	"\"description\": \"problema e correção\", \"location\": \"arquivo:linha\"}]}\n```\n" +
 	"changes_requested só para o que bloqueia entrega. Cada issue com o agente que corrige. Sugestão opcional fora de issues. " +
+	"Issue que nenhum agente resolve editando o repositório (exige comando fora dos do projeto, credencial, serviço externo " +
+	"ou decisão de negócio) leva \"human\": true: fica para revisão humana e não volta para correção. " +
 	"estilo (nome, formatação, tamanho sem convenção do projeto) é registrado como recomendação, não bloqueia."
 
 // engineeringRules are the implementers' working rules, adapted from the

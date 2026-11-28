@@ -236,6 +236,30 @@ func (r *Repo) CreateBranch(ctx context.Context, name string) error {
 	return err
 }
 
+// CreateBranchesAt creates branch name at each repository's base branch,
+// without checking it out: bases maps "." and nested paths to branches. A
+// repository that already has the branch keeps it.
+func (r *Repo) CreateBranchesAt(ctx context.Context, name string, bases map[string]string) error {
+	paths := make([]string, 0, len(bases))
+	for p := range bases {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		repo := r
+		if p != "." {
+			repo = r.sub(p)
+		}
+		if _, err := repo.git(ctx, "rev-parse", "-q", "--verify", "refs/heads/"+name); err == nil {
+			continue
+		}
+		if _, err := repo.git(ctx, "branch", name, bases[p]); err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+	}
+	return nil
+}
+
 // DeleteEmptyBranch removes one of FazTudo's branches from the directory's
 // repository and its nested ones when none of them holds a commit of its own
 // there (every tip already in its base) and none has it checked out. It

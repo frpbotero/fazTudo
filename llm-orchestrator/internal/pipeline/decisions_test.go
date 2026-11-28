@@ -225,3 +225,107 @@ func TestQuestionsAfterAnAnsweredRoundAreAssumedNotAsked(t *testing.T) {
 		t.Errorf("pending file:\n%s", p)
 	}
 }
+
+const secondDecision = "Relatório.\n```json\n{\"decision\": \"implement\", \"reason\": \"src/x.ts:10\", " +
+	"\"pending_decisions\": [{\"question\": \"O checkout aceita boleto?\", \"options\": [\"Sim\", \"Não\"]}]}\n```"
+
+// With decisions first, Passo 0 runs for every story before any is
+// developed: the questions of all of them come at once, the stories with
+// none go on, and one batch of answers resumes the rest.
+func TestDecisionRoundGathersEveryStorysQuestionsAtOnce(t *testing.T) {
+	answered := false
+	o, exec := newDecisionTest(t, func(m, _ string) string {
+		switch {
+		case answered:
+			return decision(DecisionImplement)
+		case m == "um":
+			return openDecision
+		case m == "tres":
+			return secondDecision
+		}
+		return decision(DecisionImplement)
+	})
+	policy := o.ws.Policy()
+	policy.DecisionsFirst = true
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	_ = o.Start(dry(StartOptions{Stories: threeStories, Source: "Markdown"}))
+	run := waitDone(t, o)
+
+	one, two, three := run.Stories[0], run.Stories[1], run.Stories[2]
+	if one.Status != StepWaiting || three.Status != StepWaiting || two.Status != StepDone {
+		t.Fatalf("statuses = %s, %s, %s", one.Status, two.Status, three.Status)
+	}
+	if !one.DecisionRound || !two.DecisionRound || !three.DecisionRound {
+		t.Error("every story went through the round")
+	}
+	// US-3 depends on US-1: without the round its question would only come
+	// after US-1 was answered and delivered.
+	if three.Readiness == nil || len(three.Readiness.Decisions) != 1 {
+		t.Fatalf("US-3 readiness = %+v", three.Readiness)
+	}
+	if !hasLog(run, "Rodada de decisões: 2 pergunta(s) em 2 US (US-1, US-3)") {
+		t.Errorf("logs = %+v", run.Logs)
+	}
+	if exec.count("fe") != 1 {
+		t.Errorf("only US-2 is developed while the others wait: %d implementer call(s)", exec.count("fe"))
+	}
+	forms := o.OpenDecisions()
+	if len(forms) != 2 || forms[0].Story != 0 || forms[1].Story != 2 || len(forms[1].Answers) != 1 ||
+		forms[1].Questions[0].Question != "O checkout aceita boleto?" || !strings.Contains(forms[0].String(), "Frete grátis acima de qual valor?") {
+		t.Fatalf("forms = %+v", forms)
+	}
+
+	if err := o.AnswerAll([]StoryAnswers{{Story: 0, Answers: []string{"R$ 200"}}, {Story: 2, Answers: []string{""}}}); err == nil {
+		t.Fatal("a blank answer rejects the whole batch")
+	}
+	if len(o.Snapshot().Stories[0].Answers) != 0 {
+		t.Fatal("nothing is recorded when the batch is invalid")
+	}
+	if err := o.AnswerAll([]StoryAnswers{{Story: 0, Answers: []string{"R$ 200"}}, {Story: 1, Answers: []string{"x"}}}); !errors.Is(err, ErrNotWaiting) {
+		t.Fatalf("US-2 waits on nothing: %v", err)
+	}
+	answered = true
+	if err := o.AnswerAll([]StoryAnswers{{Story: 2, Answers: []string{"Não"}}, {Story: 0, Answers: []string{"R$ 200"}}}); err != nil {
+		t.Fatal(err)
+	}
+	run = waitDone(t, o)
+	for i, st := range run.Stories {
+		if st.Status != StepDone {
+			t.Errorf("US-%d = %s after the answers", i+1, st.Status)
+		}
+	}
+	if run.Stories[2].Answers[0].Answer != "Não" || !run.Stories[2].DecisionRound {
+		t.Errorf("US-3 answers = %+v", run.Stories[2].Answers)
+	}
+	if !hasLog(run, "Decisões de 2 US respondidas") || len(o.OpenDecisions()) != 0 {
+		t.Errorf("logs = %+v", run.Logs)
+	}
+}
+
+// A story the round asked about and that raises a question only when it is
+// developed does not stop: the round already asked.
+func TestQuestionRaisedAfterTheRoundIsAssumed(t *testing.T) {
+	var calls atomic.Int32
+	o, _ := newDecisionTest(t, func(m, _ string) string {
+		if m == "um" && calls.Add(1) > 1 {
+			return newDetail // only at development
+		}
+		return decision(DecisionImplement)
+	})
+	policy := o.ws.Policy()
+	policy.DecisionsFirst = true
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	_ = o.Start(dry(StartOptions{Stories: threeStories, Source: "Markdown"}))
+	run := waitDone(t, o)
+	one := run.Stories[0]
+	if one.Status != StepDone || len(one.Answers) != 2 || !one.Answers[0].Assumed {
+		t.Fatalf("US-1 = %s, answers %+v", one.Status, one.Answers)
+	}
+	if !hasLog(run, "Rodada de decisões: nenhuma decisão de produto em aberto") {
+		t.Errorf("logs = %+v", run.Logs)
+	}
+}

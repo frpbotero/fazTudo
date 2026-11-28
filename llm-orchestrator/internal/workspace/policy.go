@@ -124,6 +124,36 @@ type Policy struct {
 	// SkipBaseline turns off running the project commands before each story
 	// (the baseline that tells new failures from preexisting ones).
 	SkipBaseline bool `json:"skip_baseline,omitempty"`
+	// Reservations says what happens to a story whose executable evidence
+	// all passed but a review left open issues ("aprovada com ressalvas"):
+	// ReservationsBlock (default) keeps it out of the base, like a rejected
+	// one; ReservationsStack merges it into a review stack, a FazTudo branch
+	// the following stories build on, so they go on while a person reviews.
+	// The real base receives nothing after the stack opens.
+	Reservations string `json:"reservations,omitempty"`
+	// EnvSetup are the commands that bring up what the project commands
+	// need (containers, services); they run once, before the first story.
+	EnvSetup []quality.Command `json:"env_setup,omitempty"`
+	// EnvReset are the commands that put shared test state back to clean,
+	// such as recreating the test database; they run before each story, so
+	// a story kept out of the base leaves nothing behind for the next.
+	EnvReset []quality.Command `json:"env_reset,omitempty"`
+	// DecisionsFirst runs Passo 0 for every story before any is developed
+	// and gathers the open product decisions, so the user answers them all
+	// at once instead of one stop per story.
+	DecisionsFirst bool `json:"decisions_first,omitempty"`
+}
+
+// Reservation policies.
+const (
+	ReservationsBlock = "block"
+	ReservationsStack = "stack"
+)
+
+// StackReservations reports whether stories approved with reservations go
+// to a review stack. Pull request mode keeps its own review path.
+func (p Policy) StackReservations() bool {
+	return p.Reservations == ReservationsStack && p.SCM.Mode != SCMPullRequest
 }
 
 // DefaultEphemeralStacks match the usual name of an isolated E2E stack.
@@ -225,6 +255,17 @@ func (p Policy) Normalize() Policy {
 	p.Checks = normalizeCommands(p.Checks)
 	p.MigrationChecks = normalizeCommands(p.MigrationChecks)
 	p.BenchmarkChecks = normalizeCommands(p.BenchmarkChecks)
+	p.EnvSetup, p.EnvReset = normalizeCommands(p.EnvSetup), normalizeCommands(p.EnvReset)
+	if len(p.EnvSetup) == 0 {
+		p.EnvSetup = nil
+	}
+	if len(p.EnvReset) == 0 {
+		p.EnvReset = nil
+	}
+	p.Reservations = strings.ToLower(strings.TrimSpace(p.Reservations))
+	if p.Reservations == ReservationsBlock {
+		p.Reservations = ""
+	}
 	if len(p.MigrationChecks) == 0 {
 		p.MigrationChecks = nil
 	}
@@ -358,7 +399,13 @@ func (p Policy) Validate() error {
 	if len(p.MigrationChecks) > maxChecks || len(p.BenchmarkChecks) > maxChecks {
 		return fmt.Errorf("no máximo %d comandos de migration e %d de benchmark", maxChecks, maxChecks)
 	}
-	for _, c := range slices.Concat(p.Checks, p.MigrationChecks, p.BenchmarkChecks) {
+	if len(p.EnvSetup) > maxChecks || len(p.EnvReset) > maxChecks {
+		return fmt.Errorf("no máximo %d comandos de preparo e %d de limpeza do ambiente", maxChecks, maxChecks)
+	}
+	if !slices.Contains([]string{"", ReservationsBlock, ReservationsStack}, p.Reservations) {
+		return fmt.Errorf("reservations desconhecido: %q (use %q ou %q)", p.Reservations, ReservationsBlock, ReservationsStack)
+	}
+	for _, c := range slices.Concat(p.Checks, p.MigrationChecks, p.BenchmarkChecks, p.EnvSetup, p.EnvReset) {
 		if len(c.Run) > maxCommandLen || len(c.Name) > 120 {
 			return fmt.Errorf("comando muito longo: %q", c.Name)
 		}

@@ -64,7 +64,7 @@ const acceptanceInstructions = "\n\nFim da resposta: bloco ```json obrigatório:
 	"cenário testado cita em tests o ID de um caso comprovado por execução; inspeção cita arquivo:linha; " +
 	"cenário que só o resultado de um comando do projeto prova (\"os testes passam\") usa method comando e cita em commands " +
 	"os comandos da última verificação. Sem evidência, diga sem evidência; não deduza da descrição da implementação. " +
-	"Cenário recusado vira issue com o agente que corrige."
+	"Cenário recusado vira issue com o agente que corrige; issue que nenhum agente resolve editando o repositório leva \"human\": true."
 
 // acceptanceEvidence is what the runner proved, for QA to interpret: the
 // scenarios to judge, each criterion's executed cases and the bug's
@@ -242,40 +242,8 @@ func qaScenarios(report string) []ScenarioResult {
 // has no evidence and is listed in ev.missing, to be asked for again.
 func (o *Orchestrator) judgeScenarios(ss *session, st *storyState, ev evaluation) evaluation {
 	run := o.storyRun(st.si)
-	traces, checks := run.Trace, lastChecks(run.Steps)
-	planned := st.plan.Acceptance
-	results := make([]ScenarioResult, 0, len(ev.scenarios)+len(planned))
-	for _, s := range ev.scenarios {
-		if s.Criterion = strings.TrimSpace(s.Criterion); s.Criterion == "" {
-			continue
-		}
-		r := checkScenarioWith(s, traces, checks)
-		r.ID = strings.ToUpper(strings.TrimSpace(s.ID))
-		if r.ID != "" && !slices.ContainsFunc(planned, func(a AcceptanceScenario) bool { return a.ID == r.ID }) {
-			r.ID, r.Extra = "", true
-			r.Note = joinNonEmpty("cenário fora do plano", "; ", r.Note)
-		}
-		results = append(results, r)
-	}
-	ev.missing = nil
-	for _, a := range planned {
-		i := slices.IndexFunc(results, func(r ScenarioResult) bool { return r.ID == a.ID })
-		if i < 0 {
-			i = slices.IndexFunc(results, func(r ScenarioResult) bool {
-				return r.ID == "" && !r.Extra && sameCriterionText(r.Criterion, a.Criterion) &&
-					(r.Scenario == "" || a.Scenario == "" || normalizeQuestion(r.Scenario) == normalizeQuestion(a.Scenario) || r.Negative == a.Negative)
-			})
-		}
-		if i >= 0 {
-			results[i].ID = a.ID
-			continue
-		}
-		ev.missing = append(ev.missing, a)
-		results = append(results, ScenarioResult{
-			ID: a.ID, Criterion: a.Criterion, Scenario: a.Scenario, Method: a.Method, Negative: a.Negative,
-			Status: ScenarioNoEvidence, Note: "cenário do plano que o QA não avaliou",
-		})
-	}
+	results, missing := judgePlanned(st.plan.Acceptance, ev.scenarios, run.Trace, lastChecks(run.Steps))
+	ev.missing = missing
 
 	verdict := ev.qaVerdict
 	verdict.Issues = slices.Clone(verdict.Issues)
@@ -526,4 +494,42 @@ func luhn(s string) bool {
 		sum, double = sum+d, !double
 	}
 	return sum%10 == 0
+}
+
+// judgePlanned holds QA's scenarios to the executed evidence and ties them
+// to the planned ones; missing are the planned scenarios QA left out. It
+// depends only on its arguments, so a recorded run can be judged again.
+func judgePlanned(planned []AcceptanceScenario, scenarios []ScenarioResult, traces []quality.Trace, checks []quality.Result) (results []ScenarioResult, missing []AcceptanceScenario) {
+	results = make([]ScenarioResult, 0, len(scenarios)+len(planned))
+	for _, s := range scenarios {
+		if s.Criterion = strings.TrimSpace(s.Criterion); s.Criterion == "" {
+			continue
+		}
+		r := checkScenarioWith(s, traces, checks)
+		r.ID = strings.ToUpper(strings.TrimSpace(s.ID))
+		if r.ID != "" && !slices.ContainsFunc(planned, func(a AcceptanceScenario) bool { return a.ID == r.ID }) {
+			r.ID, r.Extra = "", true
+			r.Note = joinNonEmpty("cenário fora do plano", "; ", r.Note)
+		}
+		results = append(results, r)
+	}
+	for _, a := range planned {
+		i := slices.IndexFunc(results, func(r ScenarioResult) bool { return r.ID == a.ID })
+		if i < 0 {
+			i = slices.IndexFunc(results, func(r ScenarioResult) bool {
+				return r.ID == "" && !r.Extra && sameCriterionText(r.Criterion, a.Criterion) &&
+					(r.Scenario == "" || a.Scenario == "" || normalizeQuestion(r.Scenario) == normalizeQuestion(a.Scenario) || r.Negative == a.Negative)
+			})
+		}
+		if i >= 0 {
+			results[i].ID = a.ID
+			continue
+		}
+		missing = append(missing, a)
+		results = append(results, ScenarioResult{
+			ID: a.ID, Criterion: a.Criterion, Scenario: a.Scenario, Method: a.Method, Negative: a.Negative,
+			Status: ScenarioNoEvidence, Note: "cenário do plano que o QA não avaliou",
+		})
+	}
+	return results, missing
 }

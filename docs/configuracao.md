@@ -16,6 +16,9 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `max_line_length` | `160` | limite de linha das checagens estáticas |
 | `protected` | `US*.md`, `EDD*.md`… | arquivos de entrada que nenhum agente altera |
 | `skip_baseline` | `false` | não roda a linha de base antes da US |
+| `decisions_first` | `false` | roda o Passo 0 de todas as US antes de desenvolver qualquer uma e reúne as decisões de produto em aberto; `faztudo decisions --json` gera o formulário e `faztudo answer --file` responde todas de uma vez. As US sem pergunta seguem; pergunta que surgir depois é assumida (opção recomendada) e listada para revisão |
+| `env_setup` | — | comandos `{name, run}` que sobem o que os testes precisam (ex.: `docker compose up -d --wait`); rodam uma vez, antes da primeira US |
+| `env_reset` | — | comandos que devolvem o estado de teste ao limpo (ex.: recriar o banco de teste); rodam antes de cada US, para que uma US fora da base não deixe nada para a seguinte |
 | `migration_checks` | — | comandos de migration em banco descartável |
 | `benchmark_checks` | — | saída bruta lida pelo especialista de desempenho |
 | `benchmarks` | — | linha de base × candidato; veja o README do orquestrador |
@@ -54,6 +57,7 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `git` | `true` | branch por US, commit por etapa |
 | `base_branches` | branch atual | base por repositório (`.` e aninhados) |
 | `promote_unverified` | `false` | integra US sem comando executado |
+| `reservations` | `block` | o que fazer com a US **aprovada com ressalvas** (todos os comandos passaram, só uma revisão ficou aberta): `block` a deixa fora da base; `stack` a leva para uma pilha de revisão (`faztudo/pilha-…`), sobre a qual as US seguintes são construídas. Com a pilha aberta, a base não recebe mais nada na execução; revise a pilha e faça o merge dela |
 | `strict_commands` | `false` | agente que escreve só em provider que restringe comandos |
 | `agent_commands` | Playwright | comandos extras liberados aos agentes; `git rm` e `git mv` já são liberados a quem edita |
 | `ephemeral_stacks` | `*-e2e-*` | stacks Docker de teste removidas no início e no fim |
@@ -62,3 +66,11 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `delivery_retention` | `0` (10) | pacotes de entrega guardados por repositório |
 
 Valores fora do intervalo são recusados com a mensagem do campo; nada é aplicado pela metade.
+
+## Antes de rodar: `faztudo doctor`
+
+`faztudo doctor --repo DIR` confere, sem chamar nenhum modelo, o que faria uma US falhar por motivo
+que não é dela: comandos ausentes, testes sem relatório por caso, migrations sem verificação,
+ambiente que o FazTudo não prepara nem limpa. Em seguida roda `env_setup`, `env_reset`, os comandos
+do projeto e os de migration no código atual, e separa falha de ambiente de falha do código.
+Sai com código 1 quando há erro. `--static` só lê a configuração; `--json` dá o resultado estruturado.
