@@ -123,6 +123,7 @@ func New(ctx context.Context, d Deps) *Server {
 	mux.HandleFunc("PUT /api/workspace", s.handlePutWorkspace)
 	mux.HandleFunc("DELETE /api/workspace/discovery", s.handleResetDiscovery)
 	mux.HandleFunc("PUT /api/workspace/policy", s.handlePutPolicy)
+	mux.HandleFunc("POST /api/workspace/diagnose", s.handleDiagnose)
 	mux.HandleFunc("GET /api/workspace/repos", s.handleListRepos)
 	mux.HandleFunc("GET /api/git/commits/{hash}", s.handleShowCommit)
 	mux.HandleFunc("GET /api/prompts", s.handleGetPrompts)
@@ -441,6 +442,28 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "retrying"})
+}
+
+// handleDiagnose checks the repository before a run: its configuration and,
+// with run, the environment, project and migration commands. No model is
+// called.
+func (s *Server) handleDiagnose(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Run bool `json:"run"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	d, err := s.orch.Diagnose(r.Context(), body.Run)
+	if err != nil {
+		status := http.StatusUnprocessableEntity
+		if isConflict(err) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
 }
 
 // handleRevalidate judges a finished story again on the code its branch

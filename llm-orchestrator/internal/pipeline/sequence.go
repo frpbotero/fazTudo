@@ -299,6 +299,9 @@ type resumePoint struct {
 // runWaves develops the stories wave by wave; stories already finished (by an
 // earlier attempt) are kept.
 func (o *Orchestrator) runWaves(ctx context.Context, ss *session, opts StartOptions, waves [][]int, resume *resumePoint) bool {
+	if si := o.firstUnfinished(waves); si >= 0 && !o.setupEnvironment(ctx, ss, si) {
+		return false
+	}
 	for _, wave := range waves {
 		var ok bool
 		if len(wave) > 1 && (canIsolate(ss) || ss.dry) {
@@ -322,6 +325,9 @@ func (o *Orchestrator) runStoriesInPlace(ctx context.Context, ss *session, opts 
 			o.skipStory(si, reason)
 			continue
 		}
+		if !o.resetEnvironment(ctx, ss, si) {
+			return false
+		}
 		if resume != nil && resume.si == si && resume.checkout && !o.checkoutStory(ctx, ss, si) {
 			return false
 		}
@@ -340,7 +346,10 @@ func (o *Orchestrator) runStoriesInPlace(ctx context.Context, ss *session, opts 
 // storyTask prepares a story: resumed from its failed stage or started anew.
 func (o *Orchestrator) storyTask(ss *session, opts StartOptions, si int, resume *resumePoint) (st *storyState, startAt int, fresh bool) {
 	if resume != nil && resume.si == si {
-		return o.restoreStoryState(si, resume.started, opts, ss), resume.stageAt, false
+		// A story stopped before its branch existed (the environment failed
+		// first) still needs one: it is never developed on the base.
+		needsBranch := resume.stageAt == 0 && o.storyBranch(si) == ""
+		return o.restoreStoryState(si, resume.started, opts, ss), resume.stageAt, needsBranch
 	}
 	// The file system's clock: the story's changed files are those stamped
 	// after this, and a time.Now() could postdate the first agent's writes.
@@ -418,6 +427,10 @@ type storyLane struct {
 // runStoriesInParallel develops a wave's stories at the same time, each on its
 // own branch and worktree, then integrates them.
 func (o *Orchestrator) runStoriesInParallel(ctx context.Context, ss *session, opts StartOptions, wave []int, resume *resumePoint) bool {
+	// The wave shares one test state: it is cleaned once, before the lanes.
+	if si := o.firstUnfinished([][]int{wave}); si >= 0 && !o.resetEnvironment(ctx, ss, si) {
+		return false
+	}
 	lanes, cleanup, err := o.openLanes(ctx, ss, opts, wave, resume)
 	defer cleanup()
 	if err != nil {

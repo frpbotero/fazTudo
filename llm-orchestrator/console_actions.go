@@ -30,7 +30,7 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 			return 2
 		}
 		verb, rest = rest[0], rest[1:]
-	case "status", "logs", "stop", "resume", "retry", "revalidate", "why", "answer", "reconcile", "review-log":
+	case "status", "logs", "stop", "resume", "retry", "revalidate", "why", "answer", "reconcile", "review-log", "doctor":
 	default:
 		fmt.Fprintf(errOut, "comando desconhecido: %s\n", command)
 		return 2
@@ -51,6 +51,7 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 	real := fs.Bool("real", false, "permite chamar o modelo para detectar histórias")
 	delay := fs.Duration("sim-delay", 1400*time.Millisecond, "duração de cada etapa simulada")
 	answers := fs.String("answers", "", "respostas às decisões em aberto, separadas por \" | \"")
+	static := fs.Bool("static", false, "doctor: só lê a configuração, sem executar comandos")
 	minutes := fs.Int("minutes", 0, "minutos de revisão")
 	rework := fs.Int("rework", 0, "minutos de retrabalho")
 	note := fs.String("note", "", "nota do registro")
@@ -120,6 +121,22 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 		err = c.request(http.MethodPost, "/api/pipeline/retry", map[string]any{"story": *story, "step": *step}, nil)
 		if err == nil {
 			return c.waitRun(out, errOut)
+		}
+	case "doctor/":
+		var d pipeline.Diagnosis
+		err = c.request(http.MethodPost, "/api/workspace/diagnose", map[string]any{"run": !*static}, &d)
+		if err == nil {
+			if *jsonOutput {
+				result = d
+			} else {
+				printDiagnosis(out, d)
+			}
+			if !d.Ready() {
+				if result != nil {
+					writeJSON(out, errOut, result)
+				}
+				return 1
+			}
 		}
 	case "revalidate/":
 		if *story < 0 {
@@ -454,4 +471,36 @@ func printWhy(out io.Writer, story pipeline.StoryRun) {
 			fmt.Fprintf(out, "  decisão em aberto: %s\n", d.Question)
 		}
 	}
+}
+
+// printDiagnosis lists what the diagnosis found, problems first.
+func printDiagnosis(out io.Writer, d pipeline.Diagnosis) {
+	mode := "configuração e comandos"
+	if !d.Ran {
+		mode = "só configuração; os comandos não foram executados"
+	}
+	fmt.Fprintf(out, "Diagnóstico de %s (%s)\n\n", d.Repository, mode)
+	counts := map[string]int{}
+	for _, level := range []string{pipeline.DiagnosisError, pipeline.DiagnosisWarn, pipeline.DiagnosisOK} {
+		for _, f := range d.Findings {
+			if f.Level != level {
+				continue
+			}
+			counts[level]++
+			fmt.Fprintf(out, "[%s] %s\n", strings.ToUpper(f.Level), f.Title)
+			if f.Detail != "" {
+				fmt.Fprintf(out, "       %s\n", f.Detail)
+			}
+			if f.Fix != "" {
+				fmt.Fprintf(out, "       Como resolver: %s\n", f.Fix)
+			}
+		}
+	}
+	verdict := "Pronto para rodar."
+	if !d.Ready() {
+		verdict = "Não está pronto: resolva os erros antes de rodar as US."
+	} else if counts[pipeline.DiagnosisWarn] > 0 {
+		verdict = "Pode rodar, com avisos."
+	}
+	fmt.Fprintf(out, "\n%d erro(s), %d aviso(s), %d ok. %s\n", counts[pipeline.DiagnosisError], counts[pipeline.DiagnosisWarn], counts[pipeline.DiagnosisOK], verdict)
 }

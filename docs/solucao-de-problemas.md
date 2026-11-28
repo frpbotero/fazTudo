@@ -1,5 +1,7 @@
 # Solução de problemas
 
+Comece por `faztudo doctor --repo DIR`: ele aponta a maior parte das causas abaixo antes de qualquer execução.
+
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | "outra janela do FazTudo já está executando neste repositório" | outra janela ou console roda no mesmo repositório | espere terminar ou pare a outra execução |

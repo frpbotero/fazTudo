@@ -204,22 +204,27 @@ func (o *Orchestrator) stopForEnvironment(st *storyState, b *Baseline) {
 	for _, name := range sortedKeys(b.Unavailable) {
 		parts = append(parts, fmt.Sprintf("%s (%s)", name, b.Unavailable[name]))
 	}
+	o.failStoryStart(st.si, fmt.Errorf("%w antes de %s: %s. Suba o banco ou o serviço, ou recrie o banco de teste, e retome; nenhum agente da US foi chamado",
+		ErrEnvironmentDown, st.sc.Story.Title, strings.Join(parts, "; ")))
+}
+
+// failStoryStart ends the run on story si's first pending step, so the run
+// has a resume point at the story's start.
+func (o *Orchestrator) failStoryStart(si int, err error) {
 	o.mu.RLock()
 	first := ""
-	for _, s := range o.run.Stories[st.si].Steps {
+	for _, s := range o.run.Stories[si].Steps {
 		if s.Status == StepPending {
 			first = s.ID
 			break
 		}
 	}
 	o.mu.RUnlock()
-	err := fmt.Errorf("%w antes de %s: %s. Suba o banco ou o serviço, ou recrie o banco de teste, e retome; nenhum agente da US foi chamado",
-		ErrEnvironmentDown, st.sc.Story.Title, strings.Join(parts, "; "))
 	if first == "" {
 		o.failRun(err)
 		return
 	}
-	o.failStep(stepRef{st.si, first}, 0, err)
+	o.failStep(stepRef{si, first}, 0, err)
 }
 
 func (o *Orchestrator) setBaseline(st *storyState, b *Baseline) {

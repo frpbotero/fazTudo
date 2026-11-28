@@ -16,6 +16,8 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `max_line_length` | `160` | limite de linha das checagens estáticas |
 | `protected` | `US*.md`, `EDD*.md`… | arquivos de entrada que nenhum agente altera |
 | `skip_baseline` | `false` | não roda a linha de base antes da US |
+| `env_setup` | — | comandos `{name, run}` que sobem o que os testes precisam (ex.: `docker compose up -d --wait`); rodam uma vez, antes da primeira US |
+| `env_reset` | — | comandos que devolvem o estado de teste ao limpo (ex.: recriar o banco de teste); rodam antes de cada US, para que uma US fora da base não deixe nada para a seguinte |
 | `migration_checks` | — | comandos de migration em banco descartável |
 | `benchmark_checks` | — | saída bruta lida pelo especialista de desempenho |
 | `benchmarks` | — | linha de base × candidato; veja o README do orquestrador |
@@ -63,3 +65,11 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `delivery_retention` | `0` (10) | pacotes de entrega guardados por repositório |
 
 Valores fora do intervalo são recusados com a mensagem do campo; nada é aplicado pela metade.
+
+## Antes de rodar: `faztudo doctor`
+
+`faztudo doctor --repo DIR` confere, sem chamar nenhum modelo, o que faria uma US falhar por motivo
+que não é dela: comandos ausentes, testes sem relatório por caso, migrations sem verificação,
+ambiente que o FazTudo não prepara nem limpa. Em seguida roda `env_setup`, `env_reset`, os comandos
+do projeto e os de migration no código atual, e separa falha de ambiente de falha do código.
+Sai com código 1 quando há erro. `--static` só lê a configuração; `--json` dá o resultado estruturado.
