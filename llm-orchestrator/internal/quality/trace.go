@@ -297,10 +297,6 @@ func shortID(id string) string {
 	return ""
 }
 
-// reCriterionID finds acceptance-criterion IDs inside test code: a qualified
-// ID such as UT-CART-01, with at least one segment between prefix and number,
-// so tokens like UTF-8 or SHA-256 do not count.
-var reCriterionID = regexp.MustCompile(`(?:^|[^A-Za-z0-9-])([A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,10})+-\d{1,4})(?:[^A-Za-z0-9-]|$)`)
 
 // TestIDs lists, sorted, the acceptance-criterion IDs the repository's test
 // files mention. A cleanup may rewrite such a test but never drop its ID.
@@ -314,8 +310,60 @@ func TestIDs(root string) []string {
 		if !ok {
 			return
 		}
-		for _, m := range reCriterionID.FindAllStringSubmatch(text, -1) {
-			seen[m[1]] = true
+		for _, id := range criterionIDs(text) {
+			seen[id] = true
+		}
+	})
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// reTestTitle finds the title a test is declared with: it/test/describe in
+// JavaScript and TypeScript (with .each, .only, .skip...), and JUnit's
+// @DisplayName. The title is what a runner's report names the case by.
+var reTestTitle = regexp.MustCompile("(?:\\b(?:it|test|describe)(?:\\.\\w+)*(?:\\([^()]*\\))?\\s*\\(|@DisplayName\\()\\s*(?:'([^'\\n]*)'|\"([^\"\\n]*)\"|`([^`]*)`)")
+
+// reCriterionToken is a whole token that is an acceptance-criterion ID: a
+// qualified ID such as UT-CART-01, with at least one segment between prefix
+// and number, so tokens like UTF-8 or SHA-256 do not count.
+var reCriterionToken = regexp.MustCompile(`^[A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,10})+-\d{1,4}$`)
+
+// criterionIDs finds the acceptance-criterion IDs in text. It splits the text
+// into tokens first: matching the delimited pattern over the whole text
+// consumes the space between two IDs side by side, and loses the second.
+func criterionIDs(text string) []string {
+	var out []string
+	for _, tok := range strings.FieldsFunc(text, func(r rune) bool {
+		return !(r == '-' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z')
+	}) {
+		if reCriterionToken.MatchString(tok) {
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+// TestNameIDs lists, sorted, the acceptance-criterion IDs the repository's
+// tests are named with. An ID that only appears in a test's body, such as a
+// value the test writes ("MAG-2026-01"), names no test.
+func TestNameIDs(root string) []string {
+	seen := map[string]bool{}
+	walk(root, func(rel string, _ fs.FileInfo) {
+		if !IsTestFile(rel) {
+			return
+		}
+		text, ok := readFile(root, rel)
+		if !ok {
+			return
+		}
+		for _, title := range reTestTitle.FindAllStringSubmatch(text, -1) {
+			for _, id := range criterionIDs(title[1] + " " + title[2] + " " + title[3]) {
+				seen[id] = true
+			}
 		}
 	})
 	ids := make([]string, 0, len(seen))

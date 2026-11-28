@@ -365,7 +365,8 @@ func TestTestIDsTheStoryAddsReachQAAsProven(t *testing.T) {
 	exec.onCall = func(req provider.Request) {
 		if req.Role == "fe" {
 			writeFile(t, repo, "src/itens.js", "export const itens = 1\n")
-			writeFile(t, repo, "tests/novo.test.mjs", "test('UT-NOVO-01 preserva os itens', () => {})\n")
+			// The report number the test writes has an ID's shape: it is data.
+			writeFile(t, repo, "tests/novo.test.mjs", "test('UT-NOVO-01 preserva os itens', () => { salvar({numero: 'MAG-2026-01'}) })\n")
 		}
 	}
 	_ = o.Start(realStory("Preservar os itens"))
@@ -378,6 +379,8 @@ func TestTestIDsTheStoryAddsReachQAAsProven(t *testing.T) {
 			added = &run.Stories[0].Trace[i]
 		case "UT-VELHO-01":
 			t.Errorf("an ID the tests had before the story was traced: %+v", tr)
+		case "MAG-2026-01":
+			t.Errorf("a value inside a test's body was traced as a test: %+v", tr)
 		}
 	}
 	if added == nil || added.Description != addedTestDescription || !added.Proven() {

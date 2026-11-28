@@ -300,8 +300,9 @@ const maxAddedRequirements = 60
 const addedTestDescription = "caso acrescentado durante a US"
 
 // storyRequirements are the specification's test IDs plus the IDs the story's
-// own tests added since the baseline: a fixer that answers QA with a new test
-// names it with a new ID, and QA must see that case ran and passed.
+// own tests are named with since the baseline: a fixer that answers QA with a
+// new test names it with a new ID, and QA must see that case ran and passed.
+// An ID-shaped value inside a test's body is data, not a test.
 func storyRequirements(dir string, st *storyState) []quality.Requirement {
 	if st.baseline == nil {
 		return st.reqs
@@ -312,7 +313,7 @@ func storyRequirements(dir string, st *storyState) []quality.Requirement {
 			slices.ContainsFunc(reqs, func(r quality.Requirement) bool { return r.ID == id })
 	}
 	added := 0
-	for _, id := range quality.TestIDs(dir) {
+	for _, id := range quality.TestNameIDs(dir) {
 		if added == maxAddedRequirements {
 			break
 		}
