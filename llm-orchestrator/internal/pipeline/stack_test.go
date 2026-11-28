@@ -207,3 +207,42 @@ func TestRevalidateJudgesTheCodeAlreadyBuilt(t *testing.T) {
 		t.Errorf("a story in the base has nothing to revalidate: %v", err)
 	}
 }
+
+const reviewNeedsAPerson = `{"status": "changes_requested", "issues": [{"agent": "a", "severity": "alta", "human": true, ` +
+	`"description": "confirmar com o cliente se o catálogo pode listar itens sem preço", "location": "um.txt:1"}]}`
+
+// An issue the gate says no agent can settle goes to a person: no fixer is
+// called for it, the cause says so, and with the commands green the story is
+// approved with reservations instead of burning fix rounds.
+func TestIssueOnlyAPersonCanSettleCallsNoFixer(t *testing.T) {
+	o, repo, exec := newReviewedTest(t, func() bool { return true })
+	setReservations(t, o, workspace.ReservationsStack)
+	exec.answer = func(req provider.Request) string {
+		if req.Role == "rev" {
+			return fence(reviewNeedsAPerson)
+		}
+		return ""
+	}
+	initRepo(t, repo)
+	_ = o.Start(StartOptions{Stories: threeStories[:1], Source: "Markdown"})
+	run := waitDone(t, o)
+	st := run.Stories[0]
+	if n := exec.count("ra"); n != 1 {
+		t.Errorf("the implementer was called %d time(s); nothing here is an agent's to fix", n)
+	}
+	if n := exec.count("rev"); n != 1 {
+		t.Errorf("the reviewer was asked %d time(s)", n)
+	}
+	if len(st.Causes) != 1 || st.Causes[0].Status != causeHuman || st.Causes[0].Reason != humanReason {
+		t.Fatalf("causes = %+v", st.Causes)
+	}
+	if st.Validation != ValidationReserved || st.Integration != IntegrationStacked {
+		t.Errorf("validation %s, integration %s", st.Validation, st.Integration)
+	}
+	if !hasLog(run, "1 causa(s) para revisão humana") {
+		t.Errorf("logs = %+v", run.Logs)
+	}
+	if p := renderPendencies(run); !strings.Contains(p, "(para revisão humana") || !strings.Contains(p, "confirmar com o cliente") {
+		t.Errorf("pending file:\n%s", p)
+	}
+}

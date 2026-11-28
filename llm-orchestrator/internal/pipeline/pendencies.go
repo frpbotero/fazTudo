@@ -123,6 +123,7 @@ func renderPendencies(run Run) string {
 var causeLabels = map[string]string{
 	causePending:    "persistiu após as tentativas",
 	causeBlocked:    "bloqueada",
+	causeHuman:      "para revisão humana",
 	causeInherited:  "herdada de US anterior",
 	causeInfra:      "infraestrutura",
 	causeUnverified: "não reverificada",

@@ -64,7 +64,7 @@ const acceptanceInstructions = "\n\nFim da resposta: bloco ```json obrigatório:
 	"cenário testado cita em tests o ID de um caso comprovado por execução; inspeção cita arquivo:linha; " +
 	"cenário que só o resultado de um comando do projeto prova (\"os testes passam\") usa method comando e cita em commands " +
 	"os comandos da última verificação. Sem evidência, diga sem evidência; não deduza da descrição da implementação. " +
-	"Cenário recusado vira issue com o agente que corrige."
+	"Cenário recusado vira issue com o agente que corrige; issue que nenhum agente resolve editando o repositório leva \"human\": true."
 
 // acceptanceEvidence is what the runner proved, for QA to interpret: the
 // scenarios to judge, each criterion's executed cases and the bug's
