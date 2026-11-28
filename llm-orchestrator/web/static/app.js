@@ -66,7 +66,7 @@ Critérios de aceitação:
     storyStartBtn: $('storyStartBtn'), storyStartLabel: $('storyStartLabel'),
     sidebar: $('sidebar'), menuBtn: $('menuBtn'), scopeName: $('scopeName'), discoveryDot: $('discoveryDot'),
     navLive: $('navLive'), navIssues: $('navIssues'), crumbRepo: $('crumbRepo'), crumbView: $('crumbView'),
-    topRun: $('topRun'), topElapsed: $('topElapsed'), runStats: $('runStats'), runEmpty: $('runEmpty'),
+    topRun: $('topRun'), topElapsed: $('topElapsed'), topTokens: $('topTokens'), runStats: $('runStats'), runEmpty: $('runEmpty'),
     waveTabs: $('waveTabs'), waveHead: $('waveHead'), lanes: $('lanes'), storyPanel: $('storyPanel'),
     storyHead: $('storyHead'), newRunLink: $('newRunLink'), qualityEditBtn: $('qualityEditBtn'),
     providerPicker: $('providerPicker'), modelSummary: $('modelSummary'), failoverToggle: $('failoverToggle'),
@@ -1470,6 +1470,43 @@ Critérios de aceitação:
     return `<div><dt>${esc(label)}</dt><dd${tone ? ` data-tone="${tone}"` : ''}>${value}</dd></div>`;
   }
 
+  // Token counts read at a glance: "12,4 mi", "152 mil".
+  const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+  const fmtTokens = (n) => compact.format(n || 0);
+  // What the calls cost: reported by the CLIs, plus the price table's
+  // estimate ("~") for the ones that reported none.
+  function fmtCost(u) {
+    const cost = (u?.cost_observed_usd || 0) + (u?.cost_estimated_usd || 0);
+    if (!cost) return '—';
+    const value = cost.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `${u.cost_estimated_usd ? '~' : ''}US$ ${value}`;
+  }
+  function usageTitle(u) {
+    if (!u?.calls) return 'Nenhuma chamada de agente ainda';
+    const fmt = (n) => (n || 0).toLocaleString('pt-BR');
+    const parts = [`entrada ${fmt(u.input_tokens)} (cache ${fmt(u.cached_input_tokens)})`, `saída ${fmt(u.output_tokens)}`, `${u.calls} chamada(s)`];
+    if (u.unknown_cost) parts.push(`${u.unknown_cost} sem custo conhecido`);
+    return parts.join(' · ');
+  }
+  // Updated after every agent call: a call reports its tokens when it ends.
+  function usageCells(u) {
+    return [
+      `<div title="${esc(usageTitle(u))}"><dt>Tokens</dt><dd>${fmtTokens(u ? totalTokens(u) : 0)}</dd></div>`,
+      stat('Custo', esc(fmtCost(u))),
+    ];
+  }
+
+  // What one story spent: in this run and, when it ran before on this
+  // repository, in every run.
+  function renderStoryUsage(st) {
+    const now = st.usage, all = st.usage_all;
+    if (!now?.calls && !all?.calls) return '';
+    const line = (label, u) => `<span title="${esc(usageTitle(u))}">${label}: <strong class="num">${fmtTokens(totalTokens(u))}</strong> tokens · ${esc(fmtCost(u))}</span>`;
+    const parts = [now?.calls ? line('Nesta execução', now) : 'Nesta execução: nenhuma chamada ainda'];
+    if (all?.calls && (st.runs || 0) > 1) parts.push(line(`Em todas as execuções (${st.runs})`, all));
+    return `<p class="note story-usage">${parts.join(' · ')}</p>`;
+  }
+
   function renderStats(run) {
     const list = run.stories || [];
     const elapsed = `<span data-elapsed="${esc(run.started_at)}"${run.finished_at ? ` data-end="${esc(run.finished_at)}"` : ''}></span>`;
@@ -1483,6 +1520,7 @@ Critérios de aceitação:
         stat('Em execução', String(running)),
         stat('Com pendências', String(pending), pending ? 'warn' : ''),
         stat('Tempo', elapsed),
+        ...usageCells(run.usage),
       ];
     } else {
       const steps = (list[0]?.steps || []).filter((s) => !isHidden(s));
@@ -1491,6 +1529,7 @@ Critérios de aceitação:
         stat('Etapas', `${steps.filter(finished).length} <small>de ${steps.length}</small>`),
         stat('Correções', String(fixes)),
         stat('Tempo', elapsed),
+        ...usageCells(run.usage),
       ];
     }
     const html = cells.join('');
@@ -1519,6 +1558,8 @@ Critérios de aceitação:
     el.runBadge.textContent = state.label;
     if (!started) return;
     el.topElapsed.innerHTML = `<span data-elapsed="${esc(run.started_at)}"${run.finished_at ? ` data-end="${esc(run.finished_at)}"` : ''}></span>`;
+    el.topTokens.textContent = run.usage?.calls ? `${fmtTokens(totalTokens(run.usage))} tokens · ${fmtCost(run.usage)}` : '';
+    el.topTokens.title = usageTitle(run.usage);
     renderStats(run);
 
     const list = run.stories || [];
@@ -1693,6 +1734,7 @@ Critérios de aceitação:
     const head = `
       <h2 id="storyTitle">${esc(st.title || 'User Story')}</h2>
       <div class="story-meta">${meta}</div>
+      ${renderStoryUsage(st)}
       ${renderReadiness(st, si, run.running)}
       ${renderPlan(st.plan, st.steps || [], `plan:${si}`)}
       ${run.delivery ? `<p class="note">Pacote de entrega: <code>${esc(run.delivery.dir)}</code></p>` : ''}

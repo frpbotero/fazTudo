@@ -44,12 +44,16 @@ func (o *Orchestrator) account(story int, resp *provider.Response, policy worksp
 		return
 	}
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	// Copy on write: snapshots share the pointers and are read unlocked.
 	o.run.Usage = withUsage(o.run.Usage, func(u *RunUsage) { addUsage(u, resp, policy) })
 	if story >= 0 && story < len(o.run.Stories) {
-		o.run.Stories[story].Usage = withUsage(o.run.Stories[story].Usage, func(u *RunUsage) { addUsage(u, resp, policy) })
+		add := func(u *RunUsage) { addUsage(u, resp, policy) }
+		o.run.Stories[story].Usage = withUsage(o.run.Stories[story].Usage, add)
+		o.run.Stories[story].UsageAll = withUsage(o.run.Stories[story].UsageAll, add)
 	}
+	o.mu.Unlock()
+	// The counters on screen move with each call, not only when a step ends.
+	o.notify()
 }
 
 // withUsage returns a changed copy of u, which is never written in place.
