@@ -391,3 +391,27 @@ func TestPendenciesHandOverTheDiagnosis(t *testing.T) {
 		t.Errorf("fixed causes are not pendencies:\n%s", got)
 	}
 }
+
+// A step settled on blocked causes says how many causes and why the agent
+// stopped, not a bare "32 bloqueada".
+func TestSettleNoteCountsCausesAndSaysWhyTheyAreBlocked(t *testing.T) {
+	fps := make([]string, 32)
+	causes := make([]Cause, 32)
+	for i := range fps {
+		fps[i] = fmt.Sprintf("e2e-%d", i)
+		causes[i] = Cause{Fingerprint: fps[i], Status: causeBlocked}
+	}
+	causes[0].Reason = "Sem permissão para apagar o spec antigo.\n  Rode git rm."
+	o := &Orchestrator{}
+	o.run.Stories = []StoryRun{{Causes: append(causes, Cause{Fingerprint: "slow", Status: causeInfra})}}
+	st := &storyState{si: 0}
+
+	got := o.settleNote(st, []Issue{{Fingerprints: fps}, {Fingerprints: []string{"slow"}}})
+	want := "1 causa(s) de infraestrutura (tempo limite ou ambiente indisponível), 32 causa(s) bloqueada(s): Sem permissão para apagar o spec antigo. Rode git rm."
+	if got != want {
+		t.Errorf("settleNote =\n%q\nwant\n%q", got, want)
+	}
+	if long := clipText(strings.Repeat("a", 200), 160); len([]rune(long)) != 161 || !strings.HasSuffix(long, "…") {
+		t.Errorf("clipText = %q", long)
+	}
+}
