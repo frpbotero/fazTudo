@@ -542,6 +542,21 @@ func (o *Orchestrator) assignCommand(c quality.Command, plan Plan) string {
 	return defaultImplementer(o.stages, plan)
 }
 
+// assignTrace finds who writes a required test: the layer its ID names
+// ("US101-WEB-14" is the frontend's, "US101-API-02" the backend's), else its
+// kind.
+func (o *Orchestrator) assignTrace(t quality.Trace, plan Plan) string {
+	for _, seg := range strings.Split(strings.ToUpper(t.ID), "-") {
+		switch seg {
+		case "WEB", "FE", "FRONT", "UI", "UX", "TELA":
+			return o.prefer("frontend", plan)
+		case "API", "BE", "BACK", "DB", "MIG", "DADOS":
+			return o.prefer("backend", plan)
+		}
+	}
+	return o.assignKind(t.Kind, plan)
+}
+
 func (o *Orchestrator) assignKind(kind string, plan Plan) string {
 	switch kind {
 	case "e2e":
@@ -562,7 +577,7 @@ func (o *Orchestrator) traceIssues(ss *session, traces []quality.Trace, plan Pla
 		if t.Found() || (t.Kind == "e2e" && ss.policy.StageDisabled("e2e")) {
 			continue
 		}
-		agent := o.assignKind(t.Kind, plan)
+		agent := o.assignTrace(t, plan)
 		if _, seen := missing[agent]; !seen {
 			order = append(order, agent)
 		}
@@ -599,7 +614,7 @@ func (o *Orchestrator) skippedIssues(ss *session, traces []quality.Trace, plan P
 		if t.Status != quality.TraceSkipped || (t.Kind == "e2e" && ss.policy.StageDisabled("e2e")) {
 			continue
 		}
-		agent := o.assignKind(t.Kind, plan)
+		agent := o.assignTrace(t, plan)
 		if _, seen := skipped[agent]; !seen {
 			order = append(order, agent)
 		}

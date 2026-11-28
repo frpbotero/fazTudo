@@ -320,3 +320,33 @@ func TestGitBranchAndCommitPerStep(t *testing.T) {
 		t.Fatalf("dirty user branch must fail before discovery: %s / %s", run.Result, run.Discovery.Status)
 	}
 }
+
+// A missing test goes to the layer its ID names: US101-WEB-14 is a web
+// test, whatever its kind, and the backend could never write it.
+func TestMissingTestGoesToTheLayerItsIDNames(t *testing.T) {
+	o := &Orchestrator{stages: DefaultStages}
+	plan := Plan{Agents: []string{"frontend", "backend"}}
+	for _, tc := range []struct {
+		trace quality.Trace
+		want  string
+	}{
+		{traceOf("US101-WEB-14", "unit"), "frontend"},
+		{traceOf("UT-UI-03", "integration"), "frontend"},
+		{traceOf("US101-API-02", "e2e"), "backend"},
+		{traceOf("US101-DADOS-01", "e2e"), "backend"},
+		{traceOf("UT-CART-01", "unit"), "backend"},  // no layer named: by kind
+		{traceOf("E2E-CART-01", "e2e"), "frontend"}, // no layer named: by kind
+	} {
+		if got := o.assignTrace(tc.trace, plan); got != tc.want {
+			t.Errorf("%s (%s) = %s, want %s", tc.trace.ID, tc.trace.Kind, got, tc.want)
+		}
+	}
+	issues := o.traceIssues(&session{policy: workspace.DefaultPolicy()}, []quality.Trace{traceOf("US101-WEB-14", "unit")}, plan)
+	if len(issues) != 1 || issues[0].Agent != "frontend" || !strings.Contains(issues[0].Titles[0], "(frontend)") {
+		t.Errorf("issues = %+v", issues)
+	}
+}
+
+func traceOf(id, kind string) quality.Trace {
+	return quality.Trace{Requirement: quality.Requirement{ID: id, Kind: kind}}
+}
