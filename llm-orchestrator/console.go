@@ -49,7 +49,9 @@ func runConsole(args []string, input io.Reader, out, errOut io.Writer) int {
     faztudo stop | resume | retry --story N --step ID [--repo DIR]
   faztudo revalidate --story N [--repo DIR]
   faztudo why --story N [--repo DIR] [--json]
+  faztudo decisions [--repo DIR] [--json]
   faztudo answer --story N --answers "resposta 1 | resposta 2" [--repo DIR]
+  faztudo answer --file RESPOSTAS.json [--repo DIR]
   faztudo reconcile [--repo DIR]
   faztudo review-log --story N --minutes M [--rework M] [--note TEXTO] [--repo DIR]
   faztudo repo show | set --path DIR | discovery-reset | branches | base --path . --id BRANCH

@@ -30,7 +30,7 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 			return 2
 		}
 		verb, rest = rest[0], rest[1:]
-	case "status", "logs", "stop", "resume", "retry", "revalidate", "why", "answer", "reconcile", "review-log", "doctor":
+	case "status", "logs", "stop", "resume", "retry", "revalidate", "why", "answer", "reconcile", "review-log", "doctor", "decisions":
 	default:
 		fmt.Fprintf(errOut, "comando desconhecido: %s\n", command)
 		return 2
@@ -162,10 +162,36 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 				printWhy(out, snap.Run.Stories[*story])
 			}
 		}
+	case "decisions/":
+		var forms []pipeline.DecisionForm
+		err = c.request(http.MethodGet, "/api/pipeline/decisions", nil, &forms)
+		if err == nil {
+			if *jsonOutput {
+				result = forms
+			} else if len(forms) == 0 {
+				fmt.Fprintln(out, "Nenhuma US aguarda decisão de produto.")
+			} else {
+				for _, f := range forms {
+					fmt.Fprintln(out, f.String())
+				}
+				fmt.Fprintln(out, "Para responder todas de uma vez: faztudo decisions --json > respostas.json, preencha \"answers\" e rode faztudo answer --file respostas.json.")
+			}
+		}
 	case "answer/":
+		if *file != "" {
+			var forms []pipeline.StoryAnswers
+			if err = decodeConsoleJSONLoose(*file, input, &forms); err == nil {
+				err = c.request(http.MethodPost, "/api/pipeline/answer", map[string]any{"all": forms}, nil)
+			}
+			if err == nil {
+				fmt.Fprintf(out, "Respostas de %d US registradas; elas recomeçam do Passo 0.\n", len(forms))
+				return c.waitRun(out, errOut)
+			}
+			break
+		}
 		list := splitAnswers(*answers)
 		if *story < 0 || len(list) == 0 {
-			fmt.Fprintln(errOut, "informe --story e --answers")
+			fmt.Fprintln(errOut, "informe --story e --answers, ou --file com as respostas de várias US")
 			return 2
 		}
 		err = c.request(http.MethodPost, "/api/pipeline/answer", map[string]any{"story": *story, "answers": list}, nil)
@@ -503,4 +529,14 @@ func printDiagnosis(out io.Writer, d pipeline.Diagnosis) {
 		verdict = "Pode rodar, com avisos."
 	}
 	fmt.Fprintf(out, "\n%d erro(s), %d aviso(s), %d ok. %s\n", counts[pipeline.DiagnosisError], counts[pipeline.DiagnosisWarn], counts[pipeline.DiagnosisOK], verdict)
+}
+
+// decodeConsoleJSONLoose reads a JSON file ignoring the fields it does not
+// know: the decisions form carries the questions beside the answers.
+func decodeConsoleJSONLoose(path string, input io.Reader, dst any) error {
+	data, err := readConsoleFile(path, input)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, dst)
 }

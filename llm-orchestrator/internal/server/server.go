@@ -114,6 +114,7 @@ func New(ctx context.Context, d Deps) *Server {
 	mux.HandleFunc("POST /api/pipeline/revalidate", s.handleRevalidate)
 	mux.HandleFunc("POST /api/pipeline/resume", s.handleResume)
 	mux.HandleFunc("POST /api/pipeline/answer", s.handleAnswer)
+	mux.HandleFunc("GET /api/pipeline/decisions", s.handleDecisions)
 	mux.HandleFunc("POST /api/pipeline/reconcile", s.handleReconcile)
 	mux.HandleFunc("GET /api/pipeline/reviews", s.handleReviews)
 	mux.HandleFunc("POST /api/pipeline/review-log", s.handleReviewLog)
@@ -492,11 +493,17 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Story   int      `json:"story"`
 		Answers []string `json:"answers"`
+		// All answers several waiting stories at once.
+		All []pipeline.StoryAnswers `json:"all"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if err := s.orch.AnswerDecisions(body.Story, body.Answers); err != nil {
+	all := body.All
+	if len(all) == 0 {
+		all = []pipeline.StoryAnswers{{Story: body.Story, Answers: body.Answers}}
+	}
+	if err := s.orch.AnswerAll(all); err != nil {
 		status := http.StatusUnprocessableEntity
 		if isConflict(err) {
 			status = http.StatusConflict
@@ -505,6 +512,16 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "answered"})
+}
+
+// handleDecisions lists the open product decisions of every waiting story,
+// as a form to answer in one go.
+func (s *Server) handleDecisions(w http.ResponseWriter, _ *http.Request) {
+	forms := s.orch.OpenDecisions()
+	if forms == nil {
+		forms = []pipeline.DecisionForm{}
+	}
+	writeJSON(w, http.StatusOK, forms)
 }
 
 // handleReconcile completes a promotion that reached only some of the

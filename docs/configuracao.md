@@ -16,6 +16,7 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `max_line_length` | `160` | limite de linha das checagens estáticas |
 | `protected` | `US*.md`, `EDD*.md`… | arquivos de entrada que nenhum agente altera |
 | `skip_baseline` | `false` | não roda a linha de base antes da US |
+| `decisions_first` | `false` | roda o Passo 0 de todas as US antes de desenvolver qualquer uma e reúne as decisões de produto em aberto; `faztudo decisions --json` gera o formulário e `faztudo answer --file` responde todas de uma vez. As US sem pergunta seguem; pergunta que surgir depois é assumida (opção recomendada) e listada para revisão |
 | `env_setup` | — | comandos `{name, run}` que sobem o que os testes precisam (ex.: `docker compose up -d --wait`); rodam uma vez, antes da primeira US |
 | `env_reset` | — | comandos que devolvem o estado de teste ao limpo (ex.: recriar o banco de teste); rodam antes de cada US, para que uma US fora da base não deixe nada para a seguinte |
 | `migration_checks` | — | comandos de migration em banco descartável |

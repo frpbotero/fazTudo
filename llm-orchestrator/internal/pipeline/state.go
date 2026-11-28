@@ -122,6 +122,9 @@ type StoryRun struct {
 	// from the story text across attempts.
 	Readiness *Readiness        `json:"readiness,omitempty"`
 	Answers   []PendingDecision `json:"answers,omitempty"`
+	// DecisionRound marks a story the decision round already asked about:
+	// the questions it raises later are assumed, not asked.
+	DecisionRound bool `json:"decision_round,omitempty"`
 	// Change is the story's kind (ChangeBug, ChangeFeature, ChangeRefactor or
 	// ChangeTrivial), which decides what proves it; ChangeReason justifies a
 	// trivial one.

@@ -612,7 +612,7 @@ func (o *Orchestrator) execute(ctx context.Context, repo string, opts StartOptio
 	}
 
 	waves, ok := o.analyzeSequence(ctx, ss, opts)
-	if !ok || !o.runWaves(ctx, ss, opts, waves, nil) {
+	if !ok || !o.decisionRound(ctx, ss, opts) || !o.runWaves(ctx, ss, opts, waves, nil) {
 		return
 	}
 	o.leaveStack(ctx, ss)
