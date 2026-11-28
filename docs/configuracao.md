@@ -10,7 +10,7 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 |---|---|---|
 | `auto_checks` | `true` | usa os comandos detectados nos manifestos |
 | `checks` | `[]` | comandos `{name, run, report?, resource?}` quando `auto_checks` é `false` |
-| `checks[].report` | — | relatório por caso: `{"format": "go-json"}`, `{"format": "junit", "path": "…"}` ou `{"format": "playwright-json", "path": "…"}` |
+| `checks[].report` | — | relatório por caso: `{"format": "go-json"}`, `{"format": "junit", "path": "…"}`, `{"format": "playwright-json", "path": "…"}` ou `{"format": "jest-json", "path": "…"}` (Jest com `--json --outputFile=…`, sem pacote extra) |
 | `checks[].resource` | — | recurso compartilhado (`postgres`): comandos com o mesmo nunca rodam juntos |
 | `check_timeout_s` | `600` | tempo limite de cada comando |
 | `max_line_length` | `160` | limite de linha das checagens estáticas |
