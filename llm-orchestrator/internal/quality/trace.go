@@ -297,7 +297,6 @@ func shortID(id string) string {
 	return ""
 }
 
-
 // TestIDs lists, sorted, the acceptance-criterion IDs the repository's test
 // files mention. A cleanup may rewrite such a test but never drop its ID.
 func TestIDs(root string) []string {
