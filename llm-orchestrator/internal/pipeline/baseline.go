@@ -31,8 +31,10 @@ type Baseline struct {
 	// Unknown are commands with no result: out of time, or not run because
 	// an earlier layer failed.
 	Unknown []string `json:"unknown,omitempty"`
-	// Unavailable maps a failing command to the line showing a service it
-	// needs was down: the failure is the environment's, not the code's.
+	// Unavailable maps a failing command to why the environment could not run
+	// it: a service it needs was down or not set up, or almost every case
+	// failed before any change. The failure is the environment's, not the
+	// code's.
 	Unavailable map[string]string `json:"unavailable,omitempty"`
 	// Tests, TestIDs and PassedCases are what characterizes the behavior
 	// before the story: its test files, the criterion IDs they name and the
@@ -137,7 +139,11 @@ func (o *Orchestrator) takeBaseline(ctx context.Context, ss *session, st *storyS
 			b.Failing[c.Name] = quality.Fingerprints(failures)
 			parsed := r
 			parsed.Failures = failures
-			if why := quality.UnreachableBefore(parsed); why != "" {
+			why := quality.UnreachableBefore(parsed)
+			if why == "" && st.change != ChangeBug {
+				why = brokenSuite(r.Output)
+			}
+			if why != "" {
 				if b.Unavailable == nil {
 					b.Unavailable = map[string]string{}
 				}
@@ -165,6 +171,26 @@ func (o *Orchestrator) takeBaseline(ctx context.Context, ss *session, st *storyS
 	return true
 }
 
+// Thresholds of a suite that fails almost whole before any change.
+const (
+	brokenSuiteMinCases = 20
+	brokenSuiteShare    = 0.9
+)
+
+// brokenSuite explains a baseline where almost every case of a command
+// failed before any agent changed the code: no story can be judged against
+// it, and the usual cause is the environment, such as a test database left
+// with the migrations of a branch that was not merged. A bug fix is spared,
+// since repairing the suite may be its very purpose.
+func brokenSuite(output string) string {
+	failed, total, ok := quality.FailedCases(output)
+	if !ok || total < brokenSuiteMinCases || float64(failed) < brokenSuiteShare*float64(total) {
+		return ""
+	}
+	return fmt.Sprintf("%d de %d casos falharam antes de qualquer mudança: o ambiente ou o banco de teste não corresponde ao código "+
+		"(por exemplo, migrations de uma branch que não entrou na base)", failed, total)
+}
+
 // ErrEnvironmentDown stops a run whose baseline found a service the project
 // commands need down or not set up: every verification would fail on it, so
 // no agent is called until a person brings it up and resumes.
@@ -187,7 +213,7 @@ func (o *Orchestrator) stopForEnvironment(st *storyState, b *Baseline) {
 		}
 	}
 	o.mu.RUnlock()
-	err := fmt.Errorf("%w antes de %s: %s. Suba o banco ou o serviço (crie o banco de teste, se for o caso) e retome; nenhum agente da US foi chamado",
+	err := fmt.Errorf("%w antes de %s: %s. Suba o banco ou o serviço, ou recrie o banco de teste, e retome; nenhum agente da US foi chamado",
 		ErrEnvironmentDown, st.sc.Story.Title, strings.Join(parts, "; "))
 	if first == "" {
 		o.failRun(err)

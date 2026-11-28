@@ -117,3 +117,23 @@ func TestUnreachableBeforeStillNeedsMostFailuresToBeTheEnvironment(t *testing.T)
 		}
 	}
 }
+
+func TestFailedCasesReadsTheRunnerSummary(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		out           string
+		failed, total int
+		ok            bool
+	}{
+		{"jest", "Test Suites: 12 failed, 1 passed, 13 total\nTests:       377 failed, 6 passed, 383 total\nTime: 3.8 s\n", 377, 383, true},
+		{"jest all passed", "Tests:       383 passed, 383 total\n", 0, 383, true},
+		{"vitest with colors", "\x1b[2m Test Files \x1b[22m 1 failed | 31 passed (32)\n\x1b[2m      Tests \x1b[22m 2 failed | 30 passed (32)\n", 2, 32, true},
+		{"pytest", "===== 5 failed, 10 passed, 1 skipped in 1.24s =====\n", 5, 16, true},
+		{"no summary", "FAIL cart.test.mjs: expected 2, got 1\n", 0, 0, false},
+	} {
+		f, total, ok := FailedCases(tc.out)
+		if f != tc.failed || total != tc.total || ok != tc.ok {
+			t.Errorf("%s: FailedCases = %d of %d (%v), want %d of %d (%v)", tc.name, f, total, ok, tc.failed, tc.total, tc.ok)
+		}
+	}
+}

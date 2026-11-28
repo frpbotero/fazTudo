@@ -10,6 +10,7 @@ import (
 
 	"llm-orchestrator/internal/provider"
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/vcs"
 	"llm-orchestrator/internal/workspace"
 )
 
@@ -214,5 +215,43 @@ func TestPromotableRequiresAnApprovedDelivery(t *testing.T) {
 		if got := promotable(c.st, lax) == ""; got != c.lax {
 			t.Errorf("promote_unverified %+v = %v", c.st, got)
 		}
+	}
+}
+
+// A story kept out of the base after its migrations ran leaves the test
+// database ahead of the base code: the run says to recreate it, naming the
+// migrations. A story without migrations says nothing about it.
+func TestStoryKeptOutWithMigrationsWarnsAboutTheTestDatabase(t *testing.T) {
+	exec := &fakeExecutor{}
+	o, repo := newParallelStoryTest(t, exec)
+	policy := o.ws.Policy()
+	policy.Checks = []quality.Command{{Name: "unit", Run: "npm test"}}
+	policy.PromoteUnverified = false
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	o.runCheck = func(_ context.Context, _ string, c quality.Command, _ time.Duration) quality.Result {
+		return quality.Result{Name: c.Name, Command: c.Run, ExitCode: 1, Output: "FAIL clients.test: expected 201, got 500"}
+	}
+	exec.onCall = func(req provider.Request) {
+		writeFile(t, req.WorkDir, "api/src/database/migrations/1795800000000-Simplifica.ts", "export class Simplifica {}\n")
+	}
+	initRepo(t, repo)
+	_ = o.Start(StartOptions{Stories: threeStories[:1], Source: "Markdown"})
+	run := waitDone(t, o)
+	if run.Stories[0].Integration != IntegrationBlocked {
+		t.Fatalf("integration = %q", run.Stories[0].Integration)
+	}
+	if !hasLog(run, "alterou migrations (api/src/database/migrations/1795800000000-Simplifica.ts) e ficou fora da base") ||
+		!hasLog(run, "recrie-o antes da próxima execução") {
+		t.Errorf("no test database warning: %+v", run.Logs)
+	}
+
+	if got := migrationFiles(StoryRun{Steps: []Step{{Commit: &vcs.Commit{Files: []vcs.FileChange{{Path: "src/cart.ts"}, {Path: "db/schema.sql"}, {Path: "prisma/schema.prisma"}}}}}}); len(got) != 2 {
+		t.Errorf("migrationFiles = %v", got)
+	}
+	o.warnStaleMigrations(StoryRun{Title: "US-9", Steps: []Step{{Commit: &vcs.Commit{Files: []vcs.FileChange{{Path: "src/cart.ts"}}}}}})
+	if hasLog(o.Snapshot(), "US-9 alterou migrations") {
+		t.Error("a story without migrations must not warn")
 	}
 }

@@ -601,6 +601,7 @@ func (o *Orchestrator) integrateWave(ctx context.Context, ss *session, opts Star
 		if reason := promotable(run, ss.policy); reason != "" {
 			o.markIntegration(si, IntegrationBlocked, reason)
 			o.logf(LevelWarn, "%s fica fora da integração: %s. A branch %s fica para revisão.", run.Title, reason, run.Branch)
+			o.warnStaleMigrations(run)
 			continue
 		}
 		candidates = append(candidates, si)

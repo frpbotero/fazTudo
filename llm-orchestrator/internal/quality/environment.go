@@ -2,6 +2,7 @@ package quality
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -93,4 +94,55 @@ func clipLine(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+// Summary lines test runners print at the end: Jest ("Tests: 377 failed, 6
+// passed, 383 total"), Vitest ("Tests  2 failed | 30 passed (32)") and
+// pytest ("== 5 failed, 10 passed in 1.2s ==").
+var (
+	reJestSummary   = regexp.MustCompile(`(?m)^\s*Tests:\s+(.+?)\b(\d+) total\s*$`)
+	reVitestSummary = regexp.MustCompile(`(?m)^\s*Tests\s+(.+?)\((\d+)\)\s*$`)
+	rePytestSummary = regexp.MustCompile(`(?m)^=+ (.*\b(?:failed|passed|error)\b.*) in [\d.]+s.*=+\s*$`)
+	reCount         = regexp.MustCompile(`(\d+) (failed|passed|skipped|todo|errors?)\b`)
+	reANSI          = regexp.MustCompile("\x1b\\[[0-9;]*m")
+)
+
+// FailedCases reads how many cases failed out of how many ran from the
+// runner's summary at the end of the output. ok is false when no summary
+// was found.
+func FailedCases(output string) (failed, total int, ok bool) {
+	output = reANSI.ReplaceAllString(output, "")
+	count := func(text string) (f, all int) {
+		for _, m := range reCount.FindAllStringSubmatch(text, -1) {
+			n, _ := strconv.Atoi(m[1])
+			if strings.HasPrefix(m[2], "failed") || strings.HasPrefix(m[2], "error") {
+				f += n
+			}
+			all += n
+		}
+		return f, all
+	}
+	if m := lastMatch(reJestSummary, output); m != nil {
+		f, _ := count(m[1])
+		t, _ := strconv.Atoi(m[2])
+		return f, t, true
+	}
+	if m := lastMatch(reVitestSummary, output); m != nil {
+		f, _ := count(m[1])
+		t, _ := strconv.Atoi(m[2])
+		return f, t, true
+	}
+	if m := lastMatch(rePytestSummary, output); m != nil {
+		f, t := count(m[1])
+		return f, t, true
+	}
+	return 0, 0, false
+}
+
+func lastMatch(re *regexp.Regexp, s string) []string {
+	all := re.FindAllStringSubmatch(s, -1)
+	if len(all) == 0 {
+		return nil
+	}
+	return all[len(all)-1]
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -195,6 +196,9 @@ func (o *Orchestrator) blockPromotion(ctx context.Context, ss *session, stories 
 	p.Status, p.Reason = IntegrationBlocked, reason
 	o.recordPromotion(p, stories)
 	o.logf(LevelWarn, "%s fora da branch base: %s. A branch %s fica para revisão.", strings.Join(p.Stories, ", "), reason, p.Branch)
+	for _, si := range stories {
+		o.warnStaleMigrations(o.storyRun(si))
+	}
 	if err := ss.git.SwitchBranches(ctx, ss.bases); err != nil {
 		o.failRun(fmt.Errorf("voltar para a branch base depois de bloquear %s: %w", strings.Join(p.Stories, ", "), err))
 		return false
@@ -445,4 +449,36 @@ func (o *Orchestrator) hostMergeMissing(ctx context.Context, ss *session, si int
 		}
 	}
 	return ""
+}
+
+// warnStaleMigrations says that a story kept out of the base may have left
+// its migrations applied to the test database its commands ran on: the base
+// code no longer matches that database, and the next baseline would fail
+// almost whole against it.
+func (o *Orchestrator) warnStaleMigrations(run StoryRun) {
+	files := migrationFiles(run)
+	if len(files) == 0 {
+		return
+	}
+	o.logf(LevelWarn, "%s alterou migrations (%s) e ficou fora da base: se os testes as aplicaram no banco de teste, recrie-o antes da próxima execução, "+
+		"ou a linha de base da base vai falhar contra ele.", run.Title, strings.Join(clipList(files, 3), ", "))
+}
+
+// migrationFiles lists the migration and schema files the story's commits
+// touched.
+func migrationFiles(run StoryRun) []string {
+	var out []string
+	for _, s := range run.Steps {
+		if s.Commit == nil {
+			continue
+		}
+		for _, f := range s.Commit.Files {
+			p := "/" + filepath.ToSlash(f.Path)
+			if (strings.Contains(p, "/migrations/") || strings.Contains(p, "/migration/") ||
+				strings.HasSuffix(p, ".sql") || strings.HasSuffix(p, "/schema.prisma")) && !slices.Contains(out, f.Path) {
+				out = append(out, f.Path)
+			}
+		}
+	}
+	return out
 }
