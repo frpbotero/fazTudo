@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"llm-orchestrator/internal/provider"
+	"llm-orchestrator/internal/workspace"
 )
 
 const openDecision = "Relatório.\n```json\n{\"decision\": \"block\", \"reason\": \"regra de frete indefinida\", " +
@@ -327,5 +328,79 @@ func TestQuestionRaisedAfterTheRoundIsAssumed(t *testing.T) {
 	}
 	if !hasLog(run, "Rodada de decisões: nenhuma decisão de produto em aberto") {
 		t.Errorf("logs = %+v", run.Logs)
+	}
+}
+
+// With decisions assumed, Passo 0 never stops a story: it adopts each open
+// decision's recommended option, the story and the ones depending on it are
+// developed in the same run, and the pending file lists what was assumed.
+func TestAssumedDecisionsNeverStopTheRun(t *testing.T) {
+	o, exec := newDecisionTest(t, func(m, _ string) string {
+		if m == "um" {
+			return openDecision
+		}
+		return decision(DecisionImplement)
+	})
+	policy := o.ws.Policy()
+	policy.Decisions = workspace.DecisionsAssume
+	policy.DecisionsFirst = true // no round: nothing would wait for it
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	_ = o.Start(dry(StartOptions{Stories: threeStories, Source: "Markdown"}))
+	run := waitDone(t, o)
+	for i, st := range run.Stories {
+		if st.Status != StepDone {
+			t.Errorf("US-%d = %s; nothing may wait", i+1, st.Status)
+		}
+	}
+	one := run.Stories[0]
+	if len(one.Answers) != 1 || !one.Answers[0].Assumed || one.Answers[0].Answer != "R$ 100" {
+		t.Fatalf("US-1 answers = %+v", one.Answers)
+	}
+	if exec.count("fe") != 3 || hasLog(run, "Rodada de decisões") {
+		t.Errorf("implementer ran %d time(s); round logged: %v", exec.count("fe"), hasLog(run, "Rodada de decisões"))
+	}
+	if !hasLog(run, "em aberto (a política não para para perguntar)") || len(o.OpenDecisions()) != 0 {
+		t.Errorf("logs = %+v", run.Logs)
+	}
+	if p := renderPendencies(run); !strings.Contains(p, "Frete grátis acima de qual valor? → R$ 100") {
+		t.Errorf("pending file:\n%s", p)
+	}
+
+	bad := o.ws.Policy()
+	bad.Decisions = "talvez"
+	if _, err := o.ws.SetPolicy(bad); err == nil {
+		t.Error("an unknown decisions mode must be refused")
+	}
+}
+
+// With the review stack on, a story whose product decision Passo 0 assumed
+// does not enter the base before a person sees it: it goes to the stack.
+func TestAssumedDecisionGoesToTheReviewStack(t *testing.T) {
+	o, repo, exec := newReviewedTest(t, func() bool { return true })
+	o.baseStages = append([]Stage{{ID: "context", Title: "Passo 0", Role: "scout", Assessor: true}}, reviewedStages...)
+	o.stages = o.baseStages
+	exec.answer = func(req provider.Request) string {
+		if req.Role == "scout" {
+			return openDecision
+		}
+		return ""
+	}
+	policy := o.ws.Policy()
+	policy.Decisions = workspace.DecisionsAssume
+	policy.Reservations = workspace.ReservationsStack
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	base := initRepo(t, repo)
+	_ = o.Start(StartOptions{Stories: threeStories[:1], Source: "Markdown"})
+	run := waitDone(t, o)
+	st := run.Stories[0]
+	if st.Validation != ValidationReserved || st.Integration != IntegrationStacked || run.Stack == nil {
+		t.Fatalf("validation %s, integration %s (%s)", st.Validation, st.Integration, st.IntegrationNote)
+	}
+	if baseHas(t, repo, base, "um.txt") || !baseHas(t, repo, run.Stack.Branch, "um.txt") {
+		t.Error("the story must be in the stack, not in the base")
 	}
 }

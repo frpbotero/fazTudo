@@ -674,6 +674,12 @@ func (o *Orchestrator) closeStory(ss *session, st *storyState, total int) {
 			// left is a review's, for a person to settle.
 			r.Validation = ValidationReserved
 		}
+		if ss.policy.StackReservations() && r.Validation == ValidationPassed &&
+			slices.ContainsFunc(r.Answers, func(d PendingDecision) bool { return d.Assumed }) {
+			// A product decision Passo 0 made on its own does not enter the
+			// base before a person sees it.
+			r.Validation = ValidationReserved
+		}
 		if (missingNote != "" || r.Validation == ValidationInconclusive || r.Validation == ValidationReserved) && r.Status == StepDone {
 			r.Status = StepWarning
 		}
@@ -1079,7 +1085,7 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 
 		switch {
 		case stage.Assessor:
-			if o.applyAssessment(st, ref, resp) {
+			if o.applyAssessment(ss, st, ref, resp) {
 				return true
 			}
 		case stage.Specifier:
