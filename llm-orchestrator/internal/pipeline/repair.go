@@ -254,22 +254,34 @@ func countCauses(issues []Issue) int {
 // settleNote explains why no agent will be called for the remaining issues.
 func (o *Orchestrator) settleNote(st *storyState, issues []Issue) string {
 	counts := map[string]int{}
+	reasons := map[string]string{} // the first reason given per status
 	known := o.causes(st.si)
 	for _, is := range issues {
 		for _, f := range issueCauses(is) {
-			counts[known[f].Status]++
+			c := known[f]
+			counts[c.Status]++
+			if reasons[c.Status] == "" {
+				reasons[c.Status] = strings.TrimSpace(c.Reason)
+			}
 		}
 	}
 	var parts []string
 	for _, kind := range []struct{ status, label string }{
-		{causeInfra, "infraestrutura (tempo limite ou ambiente indisponível)"},
-		{causeInherited, "herdada de US anterior"},
-		{causeBlocked, "bloqueada"},
-		{causePending, "persistiu após as tentativas"},
+		{causeInfra, "de infraestrutura (tempo limite ou ambiente indisponível)"},
+		{causeInherited, "herdada(s) de US anterior"},
+		{causeBlocked, "bloqueada(s)"},
+		{causePending, "que persistiu(ram) após as tentativas"},
 	} {
-		if n := counts[kind.status]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, kind.label))
+		n := counts[kind.status]
+		if n == 0 {
+			continue
 		}
+		part := fmt.Sprintf("%d causa(s) %s", n, kind.label)
+		// Why the agent stopped is what a person needs to unblock it.
+		if why := reasons[kind.status]; kind.status == causeBlocked && why != "" {
+			part += ": " + clipText(why, 160)
+		}
+		parts = append(parts, part)
 	}
 	if len(parts) == 0 {
 		return fmt.Sprintf("%d problema(s) sem correção automática", len(issues))
@@ -594,4 +606,13 @@ func causeIDs(issues []Issue) string {
 		ids = append(ids, issueCauses(is)...)
 	}
 	return "`" + strings.Join(ids, "`, `") + "`"
+}
+
+// clipText cuts s to n runes on one line, marking the cut.
+func clipText(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }

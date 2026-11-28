@@ -55,7 +55,7 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `base_branches` | branch atual | base por repositório (`.` e aninhados) |
 | `promote_unverified` | `false` | integra US sem comando executado |
 | `strict_commands` | `false` | agente que escreve só em provider que restringe comandos |
-| `agent_commands` | Playwright | comandos extras liberados aos agentes |
+| `agent_commands` | Playwright | comandos extras liberados aos agentes; `git rm` e `git mv` já são liberados a quem edita |
 | `ephemeral_stacks` | `*-e2e-*` | stacks Docker de teste removidas no início e no fim |
 | `scm` | local | `{"mode": "pr", "review_from": "alto", "draft": true}` abre PR em vez de integrar |
 | `review_provider` | — | provider preferido para as revisões |

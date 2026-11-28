@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"runtime"
 	"slices"
@@ -136,7 +137,7 @@ func (o *Orchestrator) takeBaseline(ctx context.Context, ss *session, st *storyS
 			b.Failing[c.Name] = quality.Fingerprints(failures)
 			parsed := r
 			parsed.Failures = failures
-			if why := quality.Unreachable(parsed); why != "" {
+			if why := quality.UnreachableBefore(parsed); why != "" {
 				if b.Unavailable == nil {
 					b.Unavailable = map[string]string{}
 				}
@@ -157,7 +158,42 @@ func (o *Orchestrator) takeBaseline(ctx context.Context, ss *session, st *storyS
 	}
 	o.setBaseline(st, b)
 	o.warnBaseline(b)
+	if len(b.Unavailable) > 0 {
+		o.stopForEnvironment(st, b)
+		return false
+	}
 	return true
+}
+
+// ErrEnvironmentDown stops a run whose baseline found a service the project
+// commands need down or not set up: every verification would fail on it, so
+// no agent is called until a person brings it up and resumes.
+var ErrEnvironmentDown = errors.New("ambiente indisponível")
+
+// stopForEnvironment fails the story's first step with what the baseline
+// found, which ends the run with a resume point at the story's start: the
+// resume takes the baseline again.
+func (o *Orchestrator) stopForEnvironment(st *storyState, b *Baseline) {
+	var parts []string
+	for _, name := range sortedKeys(b.Unavailable) {
+		parts = append(parts, fmt.Sprintf("%s (%s)", name, b.Unavailable[name]))
+	}
+	o.mu.RLock()
+	first := ""
+	for _, s := range o.run.Stories[st.si].Steps {
+		if s.Status == StepPending {
+			first = s.ID
+			break
+		}
+	}
+	o.mu.RUnlock()
+	err := fmt.Errorf("%w antes de %s: %s. Suba o banco ou o serviço (crie o banco de teste, se for o caso) e retome; nenhum agente da US foi chamado",
+		ErrEnvironmentDown, st.sc.Story.Title, strings.Join(parts, "; "))
+	if first == "" {
+		o.failRun(err)
+		return
+	}
+	o.failStep(stepRef{st.si, first}, 0, err)
 }
 
 func (o *Orchestrator) setBaseline(st *storyState, b *Baseline) {
@@ -190,6 +226,6 @@ func (o *Orchestrator) warnBaseline(b *Baseline) {
 		o.logf(LevelWarn, "Antes da US já falhavam: %s. Essas falhas aparecem como preexistentes e continuam bloqueando.", strings.Join(sortedKeys(b.Failing), ", "))
 	}
 	for _, name := range sortedKeys(b.Unavailable) {
-		o.logf(LevelWarn, "Ambiente indisponível na linha de base: %s falhou porque um serviço não respondeu (%s). Suba o banco ou o serviço e rode de novo; essas falhas não serão enviadas aos agentes.", name, b.Unavailable[name])
+		o.logf(LevelWarn, "Ambiente indisponível na linha de base: %s falhou porque um serviço não respondeu ou não está configurado (%s).", name, b.Unavailable[name])
 	}
 }

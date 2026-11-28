@@ -9,6 +9,8 @@
 | Bug com reprodução "inconclusiva" | os testes novos falham só por compilação ou dependência ausente na worktree | escreva o teste para falhar por comportamento; confira se as dependências existem no repositório |
 | Verificação das migrations ou desempenho "inconclusivo" | faltam `migration_checks` ou `benchmarks` | configure os comandos do projeto |
 | Benchmark "inconclusivo" por ruído | a máquina variou mais que `max_noise_pct` | aumente `repeat`, feche processos pesados ou suba o limite com cuidado |
+| A execução para na linha de base com "ambiente indisponível" | um serviço que os comandos do projeto usam está fora do ar ou sem configuração: banco parado, banco de teste não criado, credencial errada, Docker parado | suba o serviço (ex.: `docker compose up -d`), crie o banco de teste e use *Continuar de onde parou*; a linha de base roda de novo |
+| Agente diz que não pode rodar um comando | só os comandos do projeto, ferramentas de teste e `git rm`/`git mv` são liberados; os que sobem a stack (e2e) ficam com o orquestrador | acrescente o comando em `agent_commands` |
 | "Orçamento da execução atingido" | um limite de `budget` foi alcançado | aumente o limite e use *Continuar de onde parou* |
 | Integração parcial | o merge entrou num repositório aninhado e falhou no principal | resolva o conflito na base e use *Reconciliar integração* |
 | PR não abre | `gh` sem login, remoto não é GitHub ou há repositórios aninhados | `gh auth status`; Bitbucket ainda não é suportado |
