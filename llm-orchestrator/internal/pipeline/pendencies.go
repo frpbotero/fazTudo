@@ -70,6 +70,9 @@ func renderPendencies(run Run) string {
 			addStep("", s)
 		}
 		count += writePendingCauses(&b, st.Causes)
+		if n := writeAssumed(&b, st.Answers); n > 0 {
+			count += n
+		}
 		if st.Integration == IntegrationBlocked {
 			count++
 			fmt.Fprintf(&b, "\nFora da branch base: %s", cmp.Or(st.IntegrationNote, "promoção bloqueada"))
@@ -272,4 +275,21 @@ func (o *Orchestrator) writePendencies(run Run) {
 		}
 	}
 	o.logf(LevelWarn, "Não foi possível gravar as pendências em %s.", file)
+}
+
+// writeAssumed lists the decisions Passo 0 adopted on its own, for the user
+// to confirm or correct, and returns how many there are.
+func writeAssumed(b *bytes.Buffer, answers []PendingDecision) int {
+	n := 0
+	for _, a := range answers {
+		if !a.Assumed {
+			continue
+		}
+		if n == 0 {
+			b.WriteString("\n### Decisões assumidas pelo Passo 0 (revise)\n\n")
+		}
+		n++
+		fmt.Fprintf(b, "- %s → %s\n", a.Question, a.Answer)
+	}
+	return n
 }

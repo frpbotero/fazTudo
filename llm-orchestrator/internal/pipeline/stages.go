@@ -174,8 +174,10 @@ const assessInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" 
 	"reuse = existe e atende todos os critérios de aceite (US encerrada sem implementar); " +
 	"extend = existe em parte (só o delta); refactor = existe com modelo incompatível; " +
 	"implement = não existe e dependências prontas; block = dependência ausente. " +
-	"Um item em criteria por critério de aceite. pending_decisions só para decisão de negócio que o código e a US não respondem; " +
-	"não invente a resposta nem reescreva a US. reuse e block só com evidência no código (arquivo:linha). " +
+	"Um item em criteria por critério de aceite. pending_decisions só para decisão de negócio que o código, a US e o contexto do documento não respondem " +
+	"e que muda o escopo, os dados ou o que o usuário vê; detalhe com padrão no código ou convenção (rótulo, tamanho de campo, texto, " +
+	"permissão que segue o padrão existente) não é decisão: adote o padrão e siga. Em options, a primeira é a recomendada. " +
+	"Não invente a resposta nem reescreva a US. reuse e block só com evidência no código (arquivo:linha). " +
 	"change_type: bug = comportamento errado a corrigir; refactor = mesma conduta, outra estrutura, sem acrescentar nem remover comportamento " +
 	"(US que remove ou desativa funcionalidade é feature, mesmo com decision refactor); " +
 	"trivial = texto, configuração ou ajuste sem mudança de comportamento; feature = o resto."
@@ -733,8 +735,12 @@ func writeContext(b *strings.Builder, sc storyContext, discovery *workspace.Repo
 	b.WriteString(strings.TrimSpace(sc.Story.Content))
 	b.WriteString("\n\n")
 	if len(sc.Answers) > 0 {
-		b.WriteString("## Decisões de produto respondidas pelo usuário\n\nValem junto com a US; não as reabra.\n\n")
+		b.WriteString("## Decisões de produto respondidas\n\nValem junto com a US; não as reabra.\n\n")
 		for _, a := range sc.Answers {
+			if a.Assumed {
+				fmt.Fprintf(b, "- %s → %s (assumida pelo Passo 0; o usuário revisa na entrega)\n", a.Question, a.Answer)
+				continue
+			}
 			fmt.Fprintf(b, "- %s → %s\n", a.Question, a.Answer)
 		}
 		b.WriteString("\n")

@@ -10,7 +10,22 @@ import (
 	"llm-orchestrator/internal/quality"
 	"slices"
 	"strings"
+	"time"
 )
+
+// assumeDecisions adopts the recommended option of each decision, records
+// it beside the user's answers and tells the user to review it.
+func (o *Orchestrator) assumeDecisions(st *storyState, decisions []PendingDecision) {
+	adopted := assume(decisions, time.Now())
+	o.updateStory(st.si, func(sr *StoryRun) { sr.Answers = append(sr.Answers, adopted...) })
+	st.sc.Answers = append(st.sc.Answers, adopted...)
+	var parts []string
+	for _, d := range adopted {
+		parts = append(parts, d.Question+" → "+d.Answer)
+	}
+	o.logf(LevelWarn, "Passo 0 de %s levantou %d decisão(ões) depois das respostas; adotada a opção recomendada de cada uma, para revisar na entrega: %s.",
+		st.sc.Story.Title, len(adopted), strings.Join(parts, " · "))
+}
 
 // applyAssessment records the Passo 0 decision. It returns true when the
 // story ends here: already implemented (reuse) or blocked.
@@ -27,6 +42,13 @@ func (o *Orchestrator) applyAssessment(st *storyState, ref stepRef, resp *provid
 		o.logf(LevelWarn, "Passo 0 de %s: %s.", st.sc.Story.Title, n)
 	}
 	reason := cmp.Or(r.Reason, "sem motivo informado")
+	if len(r.Decisions) > 0 && slices.ContainsFunc(o.storyRun(st.si).Answers, func(d PendingDecision) bool { return !d.Assumed }) {
+		// The user already answered a round: new questions are details the
+		// answers left, and asking again would keep the story from starting.
+		o.assumeDecisions(st, r.Decisions)
+		r.Decisions = nil
+		o.updateStory(st.si, func(sr *StoryRun) { rr := r; sr.Readiness = &rr })
+	}
 	if n := len(r.Decisions); n > 0 {
 		var questions []string
 		for _, d := range r.Decisions {

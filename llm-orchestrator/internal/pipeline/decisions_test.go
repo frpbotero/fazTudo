@@ -171,3 +171,57 @@ func TestAnsweringDropsTheEmptyBranchOfTheWaitingStory(t *testing.T) {
 		t.Errorf("logs = %+v", run.Logs)
 	}
 }
+
+// newDetail is what Passo 0 asked after a round was answered: a detail the
+// code has a convention for, with its recommended option first.
+const newDetail = "Relatório.\n```json\n{\"decision\": \"extend\", \"reason\": \"src/x.ts:10\", " +
+	"\"pending_decisions\": [{\"question\": \"Qual o rótulo do campo?\", \"options\": [\"O.S. MAG\", \"Número da O.S.\"]}, {\"question\": \"Tamanho máximo?\"}]}\n```"
+
+// Once the user answered a round, new questions do not stop the story
+// again: Passo 0 adopts the recommended option of each, the agents see it
+// marked as assumed, and the pending file asks the user to review it.
+func TestQuestionsAfterAnAnsweredRoundAreAssumedNotAsked(t *testing.T) {
+	var asked atomic.Int32
+	o, exec := newDecisionTest(t, func(m, _ string) string {
+		if m != "um" {
+			return decision(DecisionImplement)
+		}
+		if asked.Add(1) == 1 {
+			return openDecision
+		}
+		return newDetail
+	})
+	_ = o.Start(dry(StartOptions{Stories: threeStories, Source: "Markdown"}))
+	waitDone(t, o)
+	if err := o.AnswerDecisions(0, []string{"R$ 200"}); err != nil {
+		t.Fatal(err)
+	}
+	run := waitDone(t, o)
+
+	one := run.Stories[0]
+	if one.Status != StepDone || len(one.Readiness.Decisions) != 0 {
+		t.Fatalf("US-1 = %s, readiness %+v", one.Status, one.Readiness)
+	}
+	if len(one.Answers) != 3 || one.Answers[0].Assumed || !one.Answers[1].Assumed || one.Answers[1].Answer != "O.S. MAG" ||
+		one.Answers[2].Answer != assumedDefault || one.Answers[2].AnsweredAt == nil {
+		t.Fatalf("answers = %+v", one.Answers)
+	}
+	if !hasLog(run, "levantou 2 decisão(ões) depois das respostas; adotada a opção recomendada") {
+		t.Errorf("no log of the assumed decisions: %+v", run.Logs)
+	}
+	exec.mu.Lock()
+	var fePrompt string
+	for i, r := range exec.roles {
+		if r == "fe" && strings.Contains(exec.prompts[i], "<<um>>") {
+			fePrompt = exec.prompts[i]
+		}
+	}
+	exec.mu.Unlock()
+	if !strings.Contains(fePrompt, "Qual o rótulo do campo? → O.S. MAG (assumida pelo Passo 0") ||
+		!strings.Contains(fePrompt, "Frete grátis acima de qual valor? → R$ 200\n") {
+		t.Errorf("the implementer must see both answers:\n%s", fePrompt)
+	}
+	if p := renderPendencies(run); !strings.Contains(p, "Decisões assumidas pelo Passo 0 (revise)") || !strings.Contains(p, "Tamanho máximo? → "+assumedDefault) {
+		t.Errorf("pending file:\n%s", p)
+	}
+}

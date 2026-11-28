@@ -31,6 +31,29 @@ type PendingDecision struct {
 	Impact     string     `json:"impact,omitempty"`
 	Answer     string     `json:"answer,omitempty"`
 	AnsweredAt *time.Time `json:"answered_at,omitempty"`
+	// Assumed marks an answer Passo 0 adopted itself, its recommended option,
+	// for a question raised after the user had already answered a round: the
+	// user reviews it in the delivery instead of being asked again.
+	Assumed bool `json:"assumed,omitempty"`
+}
+
+// assumedDefault is the answer adopted for a question with no option.
+const assumedDefault = "seguir o padrão do código existente"
+
+// assume answers each decision with its recommended option, the first.
+func assume(decisions []PendingDecision, at time.Time) []PendingDecision {
+	out := make([]PendingDecision, len(decisions))
+	for i, d := range decisions {
+		d.Answer, d.AnsweredAt, d.Assumed = assumedDefault, &at, true
+		for _, o := range d.Options {
+			if o = strings.TrimSpace(o); o != "" {
+				d.Answer = o
+				break
+			}
+		}
+		out[i] = d
+	}
+	return out
 }
 
 // Readiness is what Passo 0 found before anything was built: the decision,
