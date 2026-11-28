@@ -71,8 +71,10 @@ func suggestDir(root, dir string) []Command {
 			if !ok || isPlaceholderTest(body) {
 				continue
 			}
-			// "test" usually aggregates the specific suites; skip it when they exist.
-			if name == "test" && (scripts["test:unit"] != "" || scripts["test:e2e"] != "") {
+			// "test" is skipped only when another script covers it: test:unit
+			// runs the same unit tests, or "test" itself calls test:e2e. A
+			// "test" beside a test:e2e it does not call is the unit suite.
+			if name == "test" && (scripts["test:unit"] != "" || strings.Contains(body, "test:e2e")) {
 				continue
 			}
 			if strings.Contains(name, "e2e") || strings.Contains(body, "playwright") {

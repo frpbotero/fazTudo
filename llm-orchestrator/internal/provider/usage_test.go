@@ -88,6 +88,33 @@ func TestWriteArgsAllowOnlyListedCommands(t *testing.T) {
 	}
 }
 
+// Edit and Write cannot delete or move a file: a writer gets git rm and git
+// mv, which only touch versioned files of the repository; a diagnosis, which
+// changes nothing, does not.
+func TestWritersMayRemoveAndMoveFilesDiagnosisMayNot(t *testing.T) {
+	inv := Invocation{Prompt: "p", Commands: []string{"npm test"}}
+	claude := ClaudeCLI.Args(inv)
+	for _, rule := range []string{"Bash(git rm *)", "Bash(git mv *)", "Bash(git status)", "Bash(npm test *)"} {
+		if !slices.Contains(claude, rule) {
+			t.Errorf("claude writer lacks %s: %v", rule, claude)
+		}
+	}
+	if slices.Contains(claude, "Bash(rm *)") || slices.Contains(claude, "Bash(rm)") {
+		t.Errorf("plain rm must stay denied: %v", claude)
+	}
+	gemini := GeminiCLI.Args(inv)
+	if !containsSeq(gemini, "--allowed-tools", "run_shell_command(git rm)") || !containsSeq(gemini, "--allowed-tools", "run_shell_command(git mv)") {
+		t.Errorf("gemini writer lacks git rm/mv: %v", gemini)
+	}
+	diag := ClaudeCLI.Args(Invocation{Prompt: "p", ReadOnly: true, Diagnose: true, Commands: []string{"npm test"}})
+	if slices.Contains(diag, "Bash(git rm *)") || slices.Contains(diag, "Bash(git mv *)") {
+		t.Errorf("a diagnosis must not remove or move files: %v", diag)
+	}
+	if !slices.Contains(diag, "Bash(git status)") || !slices.Contains(diag, "Bash(npm test *)") {
+		t.Errorf("a diagnosis keeps the safe and project commands: %v", diag)
+	}
+}
+
 func TestExecuteReadsUsageAndStopsAtTurnLimit(t *testing.T) {
 	real := &fakeRunner{results: map[string][]result{"claude": {
 		{out: `{"type":"result","subtype":"success","result":"ok","usage":{"input_tokens":5,"output_tokens":2}}`},

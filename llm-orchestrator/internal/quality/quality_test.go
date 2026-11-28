@@ -81,6 +81,29 @@ func TestSuggestFromManifests(t *testing.T) {
 	}
 }
 
+// A workspace whose "test" runs the unit suites beside a test:e2e it does not
+// call keeps both: dropping "test" left the unit tests with no command. A
+// "test" that calls test:e2e only aggregates it.
+func TestSuggestKeepsUnitTestsBesideE2E(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "mag/package.json", `{"scripts":{"lint":"eslint .","test":"npm run test -w api && npm run test -w web","test:e2e":"npm run test:e2e -w api"}}`)
+	write(t, root, "all/package.json", `{"scripts":{"test":"jest && npm run test:e2e","test:e2e":"playwright test"}}`)
+
+	var got []string
+	for _, c := range Suggest(root) {
+		got = append(got, c.Name+"="+c.Run)
+	}
+	want := []string{
+		"all: test:e2e=cd all && npm run test:e2e",
+		"mag: lint=cd mag && npm run lint",
+		"mag: test=cd mag && npm run test",
+		"mag: test:e2e=cd mag && npm run test:e2e",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Suggest =\n%v\nwant\n%v", got, want)
+	}
+}
+
 func TestReadabilityFlagsLongAndMinifiedLines(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "ok.js", "const a = 1;\n")

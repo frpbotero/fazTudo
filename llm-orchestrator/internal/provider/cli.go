@@ -94,7 +94,8 @@ type CLI struct {
 // stage's own role goes at the end of the prompt (withRole).
 const agentSystem = "Agente de engenharia em execução automática: ninguém vai responder perguntas nem liberar nada; decida e siga. " +
 	"Economia de contexto: leia só os arquivos da tarefa; consulte o grafo do código e busque em caminhos específicos antes de abrir arquivos; " +
-	"não releia arquivo que não mudou; nunca despeje log inteiro (filtre a falha, `| tail -n 50`); resposta final curta."
+	"não releia arquivo que não mudou; nunca despeje log inteiro (filtre a falha, `| tail -n 50`); resposta final curta. " +
+	"Para apagar ou mover arquivo versionado, quem edita usa `git rm` e `git mv` (em repositório aninhado, a partir da pasta dele)."
 
 // withRole appends the stage's role after the prompt, keeping the start of
 // the prompt identical across the stages of a story.
@@ -126,15 +127,28 @@ var safeCommands = []string{
 	"git status", "git diff", "git log", "git show", "ls",
 }
 
-// claudeAllowed pre-approves the edit tools and, for Bash, only the safe
-// commands and the ones the repository policy lists. Anything else is denied
-// (--permission-mode dontAsk), never prompted.
-func claudeAllowed(commands []string) []string {
-	return append([]string{"Read", "Grep", "Glob", "Edit", "Write"}, bashRules(commands)...)
+// fileCommands let a writing agent delete and move files, which Edit and
+// Write cannot: a story that removes a screen or moves a misplaced test needs
+// them. Git limits them to files versioned inside the repository, and the
+// orchestrator reports every versioned file a step removes.
+var fileCommands = []string{"git rm", "git mv"}
+
+// writerCommands are the shell commands a writing agent may run besides the
+// project's own.
+func writerCommands(commands []string) []string {
+	return slices.Concat(safeCommands, fileCommands, commands)
 }
 
+// claudeAllowed pre-approves the edit tools and, for Bash, only the safe
+// commands, the file commands and the ones the repository policy lists.
+// Anything else is denied (--permission-mode dontAsk), never prompted.
+func claudeAllowed(commands []string) []string {
+	return append([]string{"Read", "Grep", "Glob", "Edit", "Write"}, bashRules(writerCommands(commands))...)
+}
+
+// claudeDiagnoseAllowed has no file command: a diagnosis changes nothing.
 func claudeDiagnoseAllowed(commands []string) []string {
-	return append([]string{"Read", "Grep", "Glob"}, bashRules(commands)...)
+	return append([]string{"Read", "Grep", "Glob"}, bashRules(slices.Concat(safeCommands, commands))...)
 }
 
 // claudeReadDirs grants read access to dirs and denies edits inside them;
@@ -156,7 +170,7 @@ func claudeReadDirs(dirs []string) []string {
 
 func bashRules(commands []string) []string {
 	var rules []string
-	for _, c := range append(slices.Clone(safeCommands), commands...) {
+	for _, c := range commands {
 		if c = strings.TrimSpace(c); c != "" {
 			rules = append(rules, fmt.Sprintf("Bash(%s)", c), fmt.Sprintf("Bash(%s *)", c))
 		}
@@ -280,7 +294,7 @@ var GeminiCLI = CLI{
 		} else {
 			// auto_edit approves file edits only; shell runs just the listed commands.
 			args = append(args, "--approval-mode", "auto_edit")
-			for _, c := range append(slices.Clone(safeCommands), inv.Commands...) {
+			for _, c := range writerCommands(inv.Commands) {
 				if c = strings.TrimSpace(c); c != "" {
 					args = append(args, "--allowed-tools", fmt.Sprintf("run_shell_command(%s)", c))
 				}

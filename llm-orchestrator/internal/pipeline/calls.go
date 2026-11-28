@@ -123,9 +123,11 @@ func (o *Orchestrator) failStep(ref stepRef, elapsed time.Duration, err error) {
 }
 
 // isGlobalFailure tells a failure no story can get past, such as no
-// provider able to run agents, from one that concerns a single story.
+// provider able to run agents or an environment that is down, from one that
+// concerns a single story.
 func isGlobalFailure(err error) bool {
-	return errors.Is(err, provider.ErrNoCapableProvider) || errors.Is(err, provider.ErrNoProvider)
+	return errors.Is(err, provider.ErrNoCapableProvider) || errors.Is(err, provider.ErrNoProvider) ||
+		errors.Is(err, ErrEnvironmentDown)
 }
 
 func (o *Orchestrator) isLane(si int) bool {
