@@ -541,7 +541,9 @@ func writeChanged(b *strings.Builder, files []string) {
 }
 
 // maxPreambleBytes caps how much document context is forwarded to stages.
-const maxPreambleBytes = 2_000
+// The context holds the document's closing planning and assumptions too,
+// which settle decisions every story would otherwise ask about.
+const maxPreambleBytes = 4_000
 
 // buildDiscoveryPrompt gives the discovery agent the deterministic scan as a
 // starting point.

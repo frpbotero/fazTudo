@@ -26,7 +26,9 @@ type Story struct {
 
 // Document is the result of parsing a Markdown file.
 type Document struct {
-	// Preamble is the text before the first story (epic, shared context).
+	// Preamble is the context every story shares: the text before the first
+	// story (epic, shared context) and the document-level sections after the
+	// last one (planning, assumptions, points of attention).
 	Preamble string  `json:"preamble,omitempty"`
 	Stories  []Story `json:"stories"`
 	Method   string  `json:"method,omitempty"`
@@ -43,6 +45,10 @@ var (
 	reStoryID = regexp.MustCompile(`(?i)\b(?:US|HU)[-_ ]?(?:[A-Z]{1,6}[-_ ]?)?\d+\b`)
 	reStory   = regexp.MustCompile(`(?i)\buser story\b|\bhist[óo]ria\b`)
 	reID      = regexp.MustCompile(`(?i)\b(US|HU)[-_ ]?((?:[A-Z]{1,6}[-_ ]?)?\d+)\b`)
+	// reDocSection names a section about the whole document, not one story:
+	// after the last story it is shared context, not part of that story.
+	reDocSection = regexp.MustCompile(`(?i)\b(planejamento|premissas|pontos de aten[çc][ãa]o|riscos|cronograma|gloss[áa]rio|` +
+		`considera[çc][õo]es finais|observa[çc][õo]es gerais|ordem de implementa[çc][ãa]o|roadmap|assumptions|planning)\b`)
 )
 
 type heading struct {
@@ -65,7 +71,7 @@ func Parse(md string) Document {
 			return Document{}
 		}
 		return Document{
-			Stories: []Story{{ID: "US 1", Title: firstTitle(all, lines), Content: content}},
+			Stories: []Story{{ID: "US 1", Title: cleanTitle(firstTitle(all, lines)), Content: content}},
 			Method:  MethodWhole,
 		}
 	}
@@ -121,9 +127,17 @@ func split(lines []string, all, starts []heading) Document {
 				break
 			}
 		}
+		if i == len(starts)-1 {
+			// The planning and assumptions that close a document concern
+			// every story: they join the shared context.
+			if at := docSectionAt(lines, all, s, end); at < end {
+				doc.Preamble = joinText(doc.Preamble, strings.Join(lines[at:end], "\n"))
+				end = at
+			}
+		}
 		doc.Stories = append(doc.Stories, Story{
 			ID:      storyID(s.title, i),
-			Title:   s.title,
+			Title:   cleanTitle(s.title),
 			Content: strings.TrimSpace(strings.Join(lines[s.line:end], "\n")),
 		})
 		if len(doc.Stories) == MaxStories {
@@ -131,6 +145,48 @@ func split(lines []string, all, starts []heading) Document {
 		}
 	}
 	return doc
+}
+
+// docSectionAt is the line where the document-level sections after story s
+// begin, or end when there are none: a heading below the story's own whose
+// title names the whole document, or that cites three or more stories.
+func docSectionAt(lines []string, all []heading, s heading, end int) int {
+	for i, h := range all {
+		if h.line <= s.line || h.line >= end {
+			continue
+		}
+		next := end
+		if i+1 < len(all) && all[i+1].line < end {
+			next = all[i+1].line
+		}
+		body := strings.Join(lines[h.line:next], "\n")
+		if reDocSection.MatchString(h.title) || distinctIDs(body) >= 3 {
+			return h.line
+		}
+	}
+	return end
+}
+
+func distinctIDs(text string) int {
+	seen := map[string]bool{}
+	for _, m := range reID.FindAllStringSubmatch(text, -1) {
+		seen[strings.ToUpper(m[1]+m[2])] = true
+	}
+	return len(seen)
+}
+
+func joinText(a, b string) string {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "\n\n" + b
+}
+
+// cleanTitle drops the Markdown emphasis around a heading ("**US-1: X**").
+func cleanTitle(t string) string {
+	t = strings.NewReplacer("**", "", "__", "").Replace(t)
+	return strings.TrimSpace(strings.Trim(strings.TrimSpace(t), "*_`"))
 }
 
 func splitLines(md string) []string {

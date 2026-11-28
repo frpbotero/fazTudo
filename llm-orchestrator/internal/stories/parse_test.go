@@ -120,3 +120,48 @@ func TestParseAcceptsMoreThanFiftyStories(t *testing.T) {
 		t.Errorf("stories = %d, want 80", got)
 	}
 }
+
+// A document that closes with its planning and assumptions: those concern
+// every story, so they join the shared context instead of the last story,
+// and the bold around each story heading stays out of its title.
+func TestParseClosingSectionsAreSharedContext(t *testing.T) {
+	md := "Evolução da aplicação existente.\n\n" +
+		"# **US-101: Simplificação**\n\n- Remover o Painel.\n\n" +
+		"# **US-102: Clientes**\n\n- Cadastrar PF e PJ.\n\n## Critérios extras\n\n- Pesquisar por CPF.\n\n" +
+		"## **Planejamento de implementação**\n\n| 1 | US-101 |\n| 2 | US-102 |\n\n" +
+		"## **Premissas e pontos de atenção**\n\n- Dados históricos não são excluídos.\n\n" +
+		"Recomendação: nada administrativo nesta entrega.\n"
+	doc := Parse(md)
+	if len(doc.Stories) != 2 {
+		t.Fatalf("stories = %+v", doc.Stories)
+	}
+	if got := doc.Stories[0].Title; got != "US-101: Simplificação" {
+		t.Errorf("title = %q", got)
+	}
+	last := doc.Stories[1].Content
+	if !strings.Contains(last, "Pesquisar por CPF") {
+		t.Errorf("the story's own subsection must stay in it:\n%s", last)
+	}
+	if strings.Contains(last, "Planejamento") || strings.Contains(last, "Dados históricos") {
+		t.Errorf("document sections leaked into the last story:\n%s", last)
+	}
+	for _, want := range []string{"Evolução da aplicação existente.", "Planejamento de implementação", "Dados históricos não são excluídos.", "Recomendação"} {
+		if !strings.Contains(doc.Preamble, want) {
+			t.Errorf("preamble lacks %q:\n%s", want, doc.Preamble)
+		}
+	}
+}
+
+// A section after the last story that cites three or more stories is about
+// the document even without a known title; one that cites none is the
+// story's.
+func TestParseSectionCitingSeveralStoriesIsShared(t *testing.T) {
+	md := "# US-1 A\n\nx\n\n# US-2 B\n\ny\n\n## Notas\n\nnada\n\n## Ordem sugerida\n\nUS-1, depois US-2 e US-3.\n"
+	doc := Parse(md)
+	if !strings.Contains(doc.Stories[1].Content, "## Notas") || strings.Contains(doc.Stories[1].Content, "Ordem sugerida") {
+		t.Errorf("last story = %q", doc.Stories[1].Content)
+	}
+	if !strings.Contains(doc.Preamble, "Ordem sugerida") {
+		t.Errorf("preamble = %q", doc.Preamble)
+	}
+}
