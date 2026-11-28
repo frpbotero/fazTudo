@@ -43,7 +43,20 @@ func changeKind(kind, reason, storyText string) (string, string) {
 	if k == ChangeTrivial && strings.TrimSpace(reason) == "" {
 		return ChangeFeature, "trivial sem justificativa tratada como funcionalidade"
 	}
+	if k == ChangeRefactor && removesBehavior(storyText) {
+		// A refactoring keeps every test that passed; a story that removes a
+		// feature removes its tests too, so that rule could never be met.
+		return ChangeFeature, "a US remove funcionalidade: tratada como funcionalidade, pois uma refatoração preserva todo o comportamento e os testes dele"
+	}
 	return k, ""
+}
+
+// removesBehavior tells a story that takes behavior away. Reading a cleanup
+// ("remover duplicação") as one only makes the check lighter: a feature
+// asks for tests of the changed code, a refactoring keeps all the old ones.
+func removesBehavior(text string) bool {
+	return containsAny(strings.ToLower(text), "remover", "remova", "retirar", "retire ", "descontinuar", "desativar",
+		"excluir a funcionalidade", "eliminar a funcionalidade", "deixar de exibir", "remove the", "drop the")
 }
 
 func inferChange(text string) string {

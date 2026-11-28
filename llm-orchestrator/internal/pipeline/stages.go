@@ -176,7 +176,8 @@ const assessInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" 
 	"implement = não existe e dependências prontas; block = dependência ausente. " +
 	"Um item em criteria por critério de aceite. pending_decisions só para decisão de negócio que o código e a US não respondem; " +
 	"não invente a resposta nem reescreva a US. reuse e block só com evidência no código (arquivo:linha). " +
-	"change_type: bug = comportamento errado a corrigir; refactor = mesma conduta, outra estrutura; " +
+	"change_type: bug = comportamento errado a corrigir; refactor = mesma conduta, outra estrutura, sem acrescentar nem remover comportamento " +
+	"(US que remove ou desativa funcionalidade é feature, mesmo com decision refactor); " +
 	"trivial = texto, configuração ou ajuste sem mudança de comportamento; feature = o resto."
 
 const specInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" +

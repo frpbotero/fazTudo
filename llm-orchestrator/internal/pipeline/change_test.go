@@ -23,6 +23,10 @@ func TestChangeKind(t *testing.T) {
 		{"", "", "US-3 Corrigir o total do carrinho", ChangeBug},
 		{"", "", "Refatorar o serviço de frete", ChangeRefactor},
 		{"qualquer", "", "Adicionar cupom", ChangeFeature},
+		// Removing a feature takes its tests with it: never a refactoring.
+		{"refactor", "", "US-101\n- Remover o Painel (Dashboard) da navegação.\n- Retirar as funcionalidades de faturamento.", ChangeFeature},
+		{"refatoração", "", "Desativar o módulo de cupons", ChangeFeature},
+		{"", "", "Refatorar e retirar o fluxo antigo de frete", ChangeFeature},
 	}
 	for _, c := range cases {
 		if got, _ := changeKind(c.kind, c.reason, c.text); got != c.want {
@@ -178,6 +182,47 @@ func TestRefactoringKeepsTheCharacterizationTests(t *testing.T) {
 	}
 	if st.Validation != ValidationPassed {
 		t.Errorf("restored tests must pass: %s", st.Validation)
+	}
+}
+
+// A story that removes a feature takes the feature's tests with it. Read as
+// a refactoring, it could never pass: a refactoring keeps every test that
+// passed before. It is developed as a feature, and the removed tests are
+// not asked back.
+func TestRemovingAFeatureIsNotARefactoring(t *testing.T) {
+	exec := &fakeExecutor{}
+	o, repo := newVerifierTest(t, exec, func(int) quality.Result { return quality.Result{Passed: true} })
+	policy := o.ws.Policy()
+	policy.SkipBaseline = false
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	writeOld(t, repo, "src/painel.js", "export const painel = 1\n")
+	writeOld(t, repo, "tests/painel.test.mjs", "test('UT-PAINEL-01 totais', () => {})\n")
+	exec.onCall = func(req provider.Request) {
+		if req.Role != "fe" {
+			return
+		}
+		os.Remove(filepath.Join(repo, "src/painel.js"))
+		os.Remove(filepath.Join(repo, "tests/painel.test.mjs"))
+		writeFile(t, repo, "src/rotas.js", "export const inicio = 'relatorios'\n")
+		writeFile(t, repo, "tests/rotas.test.mjs", "test('início é a listagem', () => {})\n")
+	}
+	_ = o.Start(realStory("Refatorar a navegação: remover o Painel e retirar o faturamento"))
+	run := waitDone(t, o)
+	st := run.Stories[0]
+	if st.Change != ChangeFeature {
+		t.Fatalf("change = %q", st.Change)
+	}
+	for _, s := range st.Steps {
+		for _, is := range s.Issues {
+			if strings.Contains(is.Description, "caracterização") {
+				t.Errorf("%s asks the removed tests back: %s", s.ID, is.Description)
+			}
+		}
+	}
+	if st.Validation != ValidationPassed {
+		t.Errorf("validation = %s", st.Validation)
 	}
 }
 
