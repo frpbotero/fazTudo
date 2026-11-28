@@ -314,3 +314,46 @@ func TestScenarioProvenByAProjectCommand(t *testing.T) {
 		t.Errorf("a command scenario must cite one: %+v", got)
 	}
 }
+
+// A fixer answers QA with a new test under a new ID, outside the
+// specification. Once it runs and passes, QA must see it proven: the IDs the
+// story's tests add since the baseline are traced too. An ID the tests had
+// before the story is not.
+func TestTestIDsTheStoryAddsReachQAAsProven(t *testing.T) {
+	exec := &fakeExecutor{}
+	reported := func() quality.Result {
+		return quality.Result{Passed: true, Report: &quality.ReportOutcome{Format: quality.ReportJest, Status: quality.ReportRead, Passed: 2},
+			Cases: []quality.Case{{Name: "Relatórios › UT-NOVO-01 preserva os itens", Status: quality.CasePassed}, {Name: "UT-VELHO-01 total", Status: quality.CasePassed}}}
+	}
+	o, repo := newVerifierTest(t, exec, func(int) quality.Result { return reported() })
+	policy := o.ws.Policy()
+	policy.SkipBaseline = false
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	writeOld(t, repo, "tests/velho.test.mjs", "test('UT-VELHO-01 total', () => {})\n")
+	exec.onCall = func(req provider.Request) {
+		if req.Role == "fe" {
+			writeFile(t, repo, "src/itens.js", "export const itens = 1\n")
+			writeFile(t, repo, "tests/novo.test.mjs", "test('UT-NOVO-01 preserva os itens', () => {})\n")
+		}
+	}
+	_ = o.Start(realStory("Preservar os itens"))
+	run := waitDone(t, o)
+
+	var added *quality.Trace
+	for i, tr := range run.Stories[0].Trace {
+		switch tr.ID {
+		case "UT-NOVO-01":
+			added = &run.Stories[0].Trace[i]
+		case "UT-VELHO-01":
+			t.Errorf("an ID the tests had before the story was traced: %+v", tr)
+		}
+	}
+	if added == nil || added.Description != addedTestDescription || !added.Proven() {
+		t.Fatalf("trace = %+v", run.Stories[0].Trace)
+	}
+	if got := executedEvidence(run.Stories[0]); !strings.Contains(got, "UT-NOVO-01 (caso acrescentado durante a US): comprovado") {
+		t.Errorf("QA does not see the new case proven:\n%s", got)
+	}
+}

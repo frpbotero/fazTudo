@@ -287,9 +287,41 @@ func (o *Orchestrator) assessChecks(ctx context.Context, ss *session, st *storyS
 		})
 	}
 
-	a.traces = quality.TraceTests(dir, st.reqs)
+	a.traces = quality.TraceTests(dir, storyRequirements(dir, st))
 	a.issues = append(a.issues, o.traceIssues(ss, a.traces, st.plan)...)
 	return a, true
+}
+
+// maxAddedRequirements bounds the IDs a story's own tests add to its trace.
+const maxAddedRequirements = 60
+
+// addedTestDescription labels a test ID the story's tests brought in beside
+// the specification's.
+const addedTestDescription = "caso acrescentado durante a US"
+
+// storyRequirements are the specification's test IDs plus the IDs the story's
+// own tests added since the baseline: a fixer that answers QA with a new test
+// names it with a new ID, and QA must see that case ran and passed.
+func storyRequirements(dir string, st *storyState) []quality.Requirement {
+	if st.baseline == nil {
+		return st.reqs
+	}
+	reqs := slices.Clone(st.reqs)
+	known := func(id string) bool {
+		return slices.Contains(st.baseline.TestIDs, id) ||
+			slices.ContainsFunc(reqs, func(r quality.Requirement) bool { return r.ID == id })
+	}
+	added := 0
+	for _, id := range quality.TestIDs(dir) {
+		if added == maxAddedRequirements {
+			break
+		}
+		if !known(id) {
+			reqs = append(reqs, quality.Requirement{ID: id, Description: addedTestDescription})
+			added++
+		}
+	}
+	return reqs
 }
 
 // addFailure keeps one issue per cause: a command that only repeats failures
