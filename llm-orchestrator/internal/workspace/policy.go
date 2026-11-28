@@ -142,7 +142,22 @@ type Policy struct {
 	// and gathers the open product decisions, so the user answers them all
 	// at once instead of one stop per story.
 	DecisionsFirst bool `json:"decisions_first,omitempty"`
+	// Decisions says what Passo 0 does with the product decisions a story
+	// leaves open: DecisionsAsk (default) stops the story until the user
+	// answers; DecisionsAssume never stops: it adopts each decision's
+	// recommended option, goes on and lists what it assumed for review.
+	Decisions string `json:"decisions,omitempty"`
 }
+
+// Decision policies.
+const (
+	DecisionsAsk    = "ask"
+	DecisionsAssume = "assume"
+)
+
+// AssumeDecisions reports whether Passo 0 adopts the recommended options
+// instead of stopping the story.
+func (p Policy) AssumeDecisions() bool { return p.Decisions == DecisionsAssume }
 
 // Reservation policies.
 const (
@@ -261,6 +276,10 @@ func (p Policy) Normalize() Policy {
 	}
 	if len(p.EnvReset) == 0 {
 		p.EnvReset = nil
+	}
+	p.Decisions = strings.ToLower(strings.TrimSpace(p.Decisions))
+	if p.Decisions == DecisionsAsk {
+		p.Decisions = ""
 	}
 	p.Reservations = strings.ToLower(strings.TrimSpace(p.Reservations))
 	if p.Reservations == ReservationsBlock {
@@ -401,6 +420,9 @@ func (p Policy) Validate() error {
 	}
 	if len(p.EnvSetup) > maxChecks || len(p.EnvReset) > maxChecks {
 		return fmt.Errorf("no máximo %d comandos de preparo e %d de limpeza do ambiente", maxChecks, maxChecks)
+	}
+	if !slices.Contains([]string{"", DecisionsAsk, DecisionsAssume}, p.Decisions) {
+		return fmt.Errorf("decisions desconhecido: %q (use %q ou %q)", p.Decisions, DecisionsAsk, DecisionsAssume)
 	}
 	if !slices.Contains([]string{"", ReservationsBlock, ReservationsStack}, p.Reservations) {
 		return fmt.Errorf("reservations desconhecido: %q (use %q ou %q)", p.Reservations, ReservationsBlock, ReservationsStack)

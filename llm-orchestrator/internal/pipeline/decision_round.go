@@ -22,7 +22,8 @@ import (
 // the round already asked. It returns false when the run was stopped.
 func (o *Orchestrator) decisionRound(ctx context.Context, ss *session, opts StartOptions) bool {
 	at := slices.IndexFunc(o.stages, func(s Stage) bool { return s.Assessor })
-	if !ss.policy.DecisionsFirst || len(opts.Stories) < 2 || at < 0 || ss.policy.StageDisabled(o.stages[at].ID) {
+	// With decisions assumed nothing would wait for an answer: no round.
+	if !ss.policy.DecisionsFirst || ss.policy.AssumeDecisions() || len(opts.Stories) < 2 || at < 0 || ss.policy.StageDisabled(o.stages[at].ID) {
 		return true
 	}
 	stage := o.stages[at]
