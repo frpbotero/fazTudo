@@ -459,9 +459,19 @@ func (o *Orchestrator) sweepLeftovers(roots, patterns []string) {
 // changedFiles lists files modified since t, excluding protected inputs.
 func (o *Orchestrator) changedFiles(ss *session, t time.Time) []string {
 	protected := ss.guard.Files()
-	return slices.DeleteFunc(quality.ChangedSince(ss.repo, t), func(f string) bool {
+	changed := slices.DeleteFunc(quality.ChangedSince(ss.repo, t), func(f string) bool {
 		return slices.Contains(protected, f)
 	})
+	if ss.git == nil || len(changed) == 0 {
+		return changed
+	}
+	// A command's cache or build output is newer too, but git ignores it:
+	// it is no one's change, and a reviewer must not be shown it as one.
+	ignored, err := ss.git.IgnoredPaths(context.Background(), changed)
+	if err != nil || len(ignored) == 0 {
+		return changed
+	}
+	return slices.DeleteFunc(changed, func(f string) bool { return slices.Contains(ignored, f) })
 }
 
 var frontendExts = map[string]bool{

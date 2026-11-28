@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -841,5 +842,27 @@ func TestDeleteEmptyBranchKeepsWorkAndOthersBranches(t *testing.T) {
 	// Never a user's branch.
 	if _, err := r.DeleteEmptyBranch(ctx, "main", bases); err == nil {
 		t.Error("a branch outside FazTudo's prefix must be refused")
+	}
+}
+
+// Generated files are ignored by the repository that owns them: the parent's
+// rules for its files, the nested repository's for its own.
+func TestIgnoredPathsAsksTheOwningRepository(t *testing.T) {
+	r, root := newNestedRepo(t)
+	write(t, root, ".gitignore", "tmp/\n")
+	write(t, root, "api/.gitignore", ".angular/\n")
+	for _, f := range []string{"tmp/x.log", "docs/a.md", "api/.angular/cache/m.json", "api/src/novo.ts"} {
+		write(t, root, f, "x\n")
+	}
+	got, err := r.IgnoredPaths(context.Background(), []string{"tmp/x.log", "docs/a.md", "api/.angular/cache/m.json", "api/src/novo.ts", "../fora"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(got)
+	if want := []string{"api/.angular/cache/m.json", "tmp/x.log"}; !slices.Equal(got, want) {
+		t.Errorf("IgnoredPaths = %v, want %v", got, want)
+	}
+	if none, err := r.IgnoredPaths(context.Background(), []string{"docs/a.md"}); err != nil || len(none) != 0 {
+		t.Errorf("nothing ignored: %v, %v", none, err)
 	}
 }

@@ -97,3 +97,32 @@ func TestDocumentAssumptionsReachTheStages(t *testing.T) {
 		t.Errorf("the closing assumption was cut:\n%s", b.String()[len(b.String())-300:])
 	}
 }
+
+// A command's cache is newer than the story's start, but git ignores it: the
+// reviewer must not be shown it as a change of the story.
+func TestReviewerIsNotShownFilesGitIgnores(t *testing.T) {
+	exec := &fakeExecutor{}
+	o, repo := newParallelStoryTest(t, exec)
+	o.baseStages = []Stage{
+		{ID: "frontend", Title: "Front", Role: "fe", Implementer: true},
+		{ID: "review", Title: "Review", Role: "rev", Gate: true, ReadOnly: true},
+	}
+	o.stages = o.baseStages
+	writeFile(t, repo, ".gitignore", ".angular/\n")
+	initRepo(t, repo)
+	exec.onCall = func(req provider.Request) {
+		if req.Role == "fe" {
+			writeFile(t, repo, "src/cart.js", "export const total = 1\n")
+			writeFile(t, repo, ".angular/cache/manifest.json", "{}\n")
+		}
+	}
+	_ = o.Start(StartOptions{Stories: threeStories[:1], Source: "Markdown"})
+	waitDone(t, o)
+	prompt := lastPromptOf(exec, "rev")
+	if !strings.Contains(prompt, "`src/cart.js`") {
+		t.Fatalf("the reviewer was not pointed at the change:\n%s", prompt)
+	}
+	if strings.Contains(prompt, ".angular/cache/manifest.json") {
+		t.Errorf("an ignored cache file was shown as a change:\n%s", prompt)
+	}
+}
