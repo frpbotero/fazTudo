@@ -286,8 +286,15 @@ func TestQASeesWhichCommandsRanAndHowTheyEnded(t *testing.T) {
 		{Name: "go", Command: "go test -json ./...", Passed: true, DurationMS: 800},
 		{Name: "lint", Command: "go vet ./...", Passed: false, ExitCode: 1, DurationMS: 120},
 	}}}}
+	// The migration commands ran in their own stage, before the last
+	// verification: QA sees them apart.
+	run.Steps = append([]Step{{ID: "migrations", Checks: []quality.Result{
+		{Name: "migrations: aplicar", Command: "npm run migration:run", Passed: true},
+		{Name: "migrations: reverter", Command: "npm run migration:revert", Passed: false, ExitCode: 1},
+	}}}, run.Steps...)
 	got := executedEvidence(run)
-	for _, want := range []string{"Comandos do projeto na última verificação", "`go vet ./...` (lint): falhou (código 1)", "`go test -json ./...` (go): passou"} {
+	for _, want := range []string{"Comandos do projeto na última verificação", "`go vet ./...` (lint): falhou (código 1)", "`go test -json ./...` (go): passou",
+		"Comandos de migration (banco descartável)", "`npm run migration:run` (migrations: aplicar): passou", "`npm run migration:revert` (migrations: reverter): falhou (código 1)"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("evidence lacks %q:\n%s", want, got)
 		}

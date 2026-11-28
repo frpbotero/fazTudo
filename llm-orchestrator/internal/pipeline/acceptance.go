@@ -111,6 +111,14 @@ func executedEvidence(run StoryRun) string {
 			fmt.Fprintf(&b, "- `%s` (%s): %s\n", c.Command, c.Name, checkOutcome(c))
 		}
 	}
+	// The migration commands ran on a disposable database in their own
+	// stage; a later verification does not repeat them.
+	if i := stepIndex(run.Steps, "migrations"); i >= 0 && len(run.Steps[i].Checks) > 0 {
+		b.WriteString("\nComandos de migration (banco descartável):\n")
+		for _, c := range run.Steps[i].Checks {
+			fmt.Fprintf(&b, "- `%s` (%s): %s\n", c.Command, c.Name, checkOutcome(c))
+		}
+	}
 	if r := run.Reproduction; r != nil {
 		fmt.Fprintf(&b, "\nReprodução do bug: %s. %s\n", r.Status, r.Detail)
 	}
