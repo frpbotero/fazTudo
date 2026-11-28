@@ -24,3 +24,12 @@ Comece por `faztudo doctor --repo DIR`: ele aponta a maior parte das causas abai
 
 Logs da execução ficam no painel e em `faztudo logs`; o pacote de entrega em `entregas/` traz a
 evidência completa de cada US.
+
+## Conferir uma mudança de regra num caso real
+
+`faztudo replay --file ~/.config/faztudo/runs/<id>.json` julga de novo uma execução salva com as
+regras da versão instalada, sem chamar modelo nem rodar comando: mostra, por US, a validação
+gravada, a que sairia agora e cada julgamento que mudou (cenário do QA, dono de um teste ausente).
+`--stack` aplica a política de pilha de revisão. As respostas dos agentes e os resultados dos
+comandos são os gravados: serve para conferir o julgamento do FazTudo, não o que os agentes fariam
+de diferente.

@@ -62,6 +62,7 @@ func runConsole(args []string, input io.Reader, out, errOut io.Writer) int {
   faztudo commit show --id HASH
   faztudo health areas [--repo DIR] [--json]
   faztudo health run --area CAMINHO [--repo DIR] [--comments] [--tests] [--rounds N] [--real]
+  faztudo replay --file JOURNAL.json [--stack] [--json]
   faztudo tui [--repo DIR]
 
 Use --config ARQUIVO para escolher a configuração. Use --file - para ler da entrada padrão.
@@ -76,6 +77,8 @@ run e health run usam simulação por padrão; --real permite execução real e 
 		return consoleTUI(args[1:], input, out, errOut)
 	case "health":
 		return consoleHealth(args[1:], input, out, errOut)
+	case "replay":
+		return consoleReplay(args[1:], input, out, errOut)
 	default:
 		return consoleAction(args, input, out, errOut)
 	}
