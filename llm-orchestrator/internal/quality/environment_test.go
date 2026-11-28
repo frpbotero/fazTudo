@@ -34,3 +34,86 @@ func TestUnreachableClipsALongLine(t *testing.T) {
 		t.Errorf("clipped to %d runes: %q", n, got)
 	}
 }
+
+// missingTestDatabase is what Jest printed for the mag e2e suites while the
+// test database had not been created: every case fails on it, and the app
+// that never started fails its teardown too.
+const missingTestDatabase = `[Nest] 27635  - 11/28/2026, 12:01:57 PM   ERROR [TypeOrmModule] Unable to connect to the database. Retrying (1)...
+error: database "mag_test" does not exist
+FAIL api-e2e test/health.e2e-spec.ts (27.471 s)
+  ● Health (e2e) › GET /api/health é público e informa banco no ar
+
+    error: database "mag_test" does not exist
+
+  ● Health (e2e) › conecta no banco de teste, nunca no mag_app
+
+    error: database "mag_test" does not exist
+
+  ● Health (e2e) › rota inexistente responde 404 no formato do filtro global
+
+    error: database "mag_test" does not exist
+
+  ● Test suite failed to run
+
+    TypeError: Cannot read properties of undefined (reading 'close')
+
+Test Suites: 1 failed, 1 total
+Tests:       3 failed, 3 total
+`
+
+func TestEnvironmentNotSetUpIsUnreachable(t *testing.T) {
+	jest := Command{Name: "api: test:e2e", Run: "cd api && npm run test:e2e"}
+	r := Result{Name: jest.Name, ExitCode: 1, Output: missingTestDatabase}
+	r.Failures = ParseFailures(jest, r.Output)
+	if len(r.Failures) == 0 {
+		t.Fatal("no failure parsed from the Jest output")
+	}
+	if got := UnreachableBefore(r); !strings.Contains(got, `database "mag_test" does not exist`) &&
+		!strings.Contains(got, "Unable to connect to the database") {
+		t.Errorf("UnreachableBefore = %q", got)
+	}
+	// After the story changed code, the teardown error may be the story's:
+	// the strict rule keeps a failure with any non-environment message.
+	if got := Unreachable(r); got != "" {
+		t.Errorf("Unreachable = %q; a TypeError among the failures keeps them with the agents", got)
+	}
+
+	for _, line := range []string{
+		`error: role "mag" does not exist`,
+		`FATAL: password authentication failed for user "mag"`,
+		`Error: Unknown database 'shop_test'`,
+		`Error: Access denied for user 'root'@'localhost'`,
+		`error: the database system is starting up`,
+		`Error: connect ETIMEDOUT 10.0.0.5:5432`,
+	} {
+		r := Result{ExitCode: 1, Output: line, Failures: []Failure{{Message: line}}}
+		if Unreachable(r) == "" || UnreachableBefore(r) == "" {
+			t.Errorf("%q is the environment's", line)
+		}
+	}
+	// A table missing is a migration the code did not run: the code's.
+	missingTable := `QueryFailedError: relation "users" does not exist`
+	if r := (Result{ExitCode: 1, Output: missingTable, Failures: []Failure{{Message: missingTable}}}); UnreachableBefore(r) != "" {
+		t.Error("a missing table is not the environment's")
+	}
+}
+
+func TestUnreachableBeforeStillNeedsMostFailuresToBeTheEnvironment(t *testing.T) {
+	out := "error: database \"mag_test\" does not exist\n"
+	for _, tc := range []struct {
+		name     string
+		failures []Failure
+		want     bool
+	}{
+		{"all environment", []Failure{{Message: `error: database "mag_test" does not exist`}}, true},
+		{"one teardown error among two", []Failure{{Message: `error: database "mag_test" does not exist`}, {Message: `error: database "mag_test" does not exist`}, {Message: "TypeError: x"}}, true},
+		{"mostly assertions", []Failure{{Message: `error: database "mag_test" does not exist`}, {Message: "expected 1"}, {Message: "expected 2"}}, false},
+		{"compile error", []Failure{{Message: `error: database "mag_test" does not exist`}, {Compile: true, Message: "TS2304"}}, false},
+		{"no parsed failure", nil, true},
+	} {
+		got := UnreachableBefore(Result{ExitCode: 1, Output: out, Failures: tc.failures}) != ""
+		if got != tc.want {
+			t.Errorf("%s: environment = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
