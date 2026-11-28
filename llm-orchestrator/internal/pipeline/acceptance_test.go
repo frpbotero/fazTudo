@@ -322,6 +322,29 @@ func TestScenarioProvenByAProjectCommand(t *testing.T) {
 	}
 }
 
+// QA cited a proven case and, loosely, the command that ran it: the case
+// decides. Before, the loose command matched none and the scenario lost
+// its evidence.
+func TestScenarioWithCasesIsJudgedByTheCasesNotTheCommand(t *testing.T) {
+	traces := []quality.Trace{
+		{Requirement: quality.Requirement{ID: "US101-WEB-01"}, Status: quality.TraceProven, Files: []string{"a.spec.ts"},
+			Cases: []quality.CaseRef{{Name: "rotas › US101-WEB-01 a raiz leva ao login", Status: quality.CasePassed, Command: "web: test"}}},
+		{Requirement: quality.Requirement{ID: "US101-WEB-02"}, Status: quality.TraceFailed, Files: []string{"a.spec.ts"},
+			Cases: []quality.CaseRef{{Name: "rotas › US101-WEB-02 rota desconhecida", Status: quality.CaseFailed, Command: "web: test"}}},
+	}
+	checks := []quality.Result{{Name: "web: test", Command: "cd apps/web && npx ng test mag-web --watch=false --reporters=junit --output-file=x.xml", Passed: true}}
+	loose := []string{"cd apps/web && npx ng test mag-web --watch=false"}
+
+	got := checkScenarioWith(ScenarioResult{Criterion: "c", Method: "teste unitário", Status: "aceito", Tests: []string{"US101-WEB-01"}, Commands: loose}, traces, checks)
+	if got.Status != ScenarioAccepted {
+		t.Errorf("a proven case accepts it: %+v", got)
+	}
+	got = checkScenarioWith(ScenarioResult{Criterion: "c", Method: "teste unitário", Status: "aceito", Tests: []string{"US101-WEB-02"}, Commands: loose}, traces, checks)
+	if got.Status == ScenarioAccepted {
+		t.Errorf("a failed case cannot be accepted: %+v", got)
+	}
+}
+
 // A fixer answers QA with a new test under a new ID, outside the
 // specification. Once it runs and passes, QA must see it proven: the IDs the
 // story's tests add since the baseline are traced too. An ID the tests had

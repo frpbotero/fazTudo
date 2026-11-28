@@ -334,7 +334,10 @@ func checkScenarioWith(s ScenarioResult, traces []quality.Trace, checks []qualit
 	if status != ScenarioAccepted {
 		return s
 	}
-	if len(s.Commands) > 0 || isCommandMethod(s.Method) {
+	// Cited cases are the finer proof: the commands decide only a scenario
+	// that cites none. QA often names a command loosely ("ng test" for the
+	// project's full command line), which must not undo a proven case.
+	if len(s.Tests) == 0 && (len(s.Commands) > 0 || isCommandMethod(s.Method)) {
 		return judgeByCommands(s, checks)
 	}
 	if isInspection(s.Method) {
