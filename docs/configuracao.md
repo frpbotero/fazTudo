@@ -54,6 +54,7 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `git` | `true` | branch por US, commit por etapa |
 | `base_branches` | branch atual | base por repositório (`.` e aninhados) |
 | `promote_unverified` | `false` | integra US sem comando executado |
+| `reservations` | `block` | o que fazer com a US **aprovada com ressalvas** (todos os comandos passaram, só uma revisão ficou aberta): `block` a deixa fora da base; `stack` a leva para uma pilha de revisão (`faztudo/pilha-…`), sobre a qual as US seguintes são construídas. Com a pilha aberta, a base não recebe mais nada na execução; revise a pilha e faça o merge dela |
 | `strict_commands` | `false` | agente que escreve só em provider que restringe comandos |
 | `agent_commands` | Playwright | comandos extras liberados aos agentes; `git rm` e `git mv` já são liberados a quem edita |
 | `ephemeral_stacks` | `*-e2e-*` | stacks Docker de teste removidas no início e no fim |

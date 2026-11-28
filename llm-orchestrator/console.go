@@ -46,6 +46,7 @@ func runConsole(args []string, input io.Reader, out, errOut io.Writer) int {
   faztudo status [--repo DIR] [--json]
   faztudo logs [--repo DIR]
     faztudo stop | resume | retry --story N --step ID [--repo DIR]
+  faztudo revalidate --story N [--repo DIR]
   faztudo why --story N [--repo DIR] [--json]
   faztudo answer --story N --answers "resposta 1 | resposta 2" [--repo DIR]
   faztudo reconcile [--repo DIR]

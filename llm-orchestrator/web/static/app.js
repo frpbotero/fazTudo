@@ -35,12 +35,14 @@ Critérios de aceitação:
     failed: { label: 'Validação reprovada', short: 'reprovada', tone: 'danger' },
     inconclusive: { label: 'Validação inconclusiva', short: 'inconclusiva', tone: 'warn' },
     not_evaluated: { label: 'Não avaliada', short: 'não avaliada', tone: 'neutral' },
+    reserved: { label: 'Aprovada com ressalvas', short: 'com ressalvas', tone: 'warn' },
   };
   const INTEGRATION = {
     integrated: { label: 'Na branch base', tone: 'success' },
     blocked: { label: 'Fora da base', tone: 'danger' },
     partial: { label: 'Integração parcial', tone: 'warn' },
     awaiting_review: { label: 'Aguardando revisão no PR', tone: 'neutral' },
+    stacked: { label: 'Na pilha de revisão', tone: 'warn' },
   };
   const PROVIDER_STATUS = {
     available: { label: 'Disponível', tone: 'success' },

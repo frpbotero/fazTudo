@@ -114,6 +114,7 @@ func (o *Orchestrator) enforceGate(ctx context.Context, ss *session, st *storySt
 			switch {
 			case ev.inconclusive:
 				o.setValidation(st, gate, ValidationInconclusive)
+				o.setSoft(st, gate, nil)
 				o.updateStep(stepRef{st.si, stepID}, func(s *Step) { s.Note = "Aprovado sem evidência para todos os cenários" })
 			case ev.noEvidence:
 				o.setValidation(st, gate, ValidationNotEvaluated)
@@ -204,6 +205,7 @@ func (o *Orchestrator) settleGate(st *storyState, stepID string, gate Stage, iss
 		}
 	})
 	o.setValidation(st, gate, ValidationFailed)
+	o.setSoft(st, gate, issues)
 	class := FailureBehavior
 	if len(issues) > 0 && !slices.ContainsFunc(issues, func(is Issue) bool { return !is.Infra }) {
 		class = FailureInfra // every issue is a time-out or another machine problem
@@ -257,6 +259,7 @@ func (o *Orchestrator) inconclusiveGate(st *storyState, stepID string, gate Stag
 		s.FailureClass = FailureFormat
 	})
 	o.setValidation(st, gate, ValidationInconclusive)
+	o.setSoft(st, gate, nil)
 	st.inconclusive++
 	o.logf(LevelWarn, "%s: %s", gate.Title, msg)
 	return true
@@ -265,7 +268,25 @@ func (o *Orchestrator) inconclusiveGate(st *storyState, stepID string, gate Stag
 // setValidation records a gate's final outcome on the gate's own step, which
 // a retry keeps, unlike the dynamic rounds that led to it.
 func (o *Orchestrator) setValidation(st *storyState, gate Stage, v Validation) {
-	o.updateStep(stepRef{st.si, gate.ID}, func(s *Step) { s.Validation = v })
+	o.updateStep(stepRef{st.si, gate.ID}, func(s *Step) {
+		s.Validation, s.Executable, s.Soft = v, executableGate(gate), false
+	})
+}
+
+// executableGate reports whether the gate's verdict comes from commands it
+// runs, not from a model's reading.
+func executableGate(gate Stage) bool {
+	return gate.Verifier || gate.Commands != "" || gate.Measured
+}
+
+// setSoft marks the gate's outcome as a review's, with no executable failure
+// behind it: no command the gate ran failed, and none of the issues left
+// came from a command.
+func (o *Orchestrator) setSoft(st *storyState, gate Stage, issues []Issue) {
+	if executableGate(gate) || slices.ContainsFunc(issues, func(is Issue) bool { return is.Class != "" || is.Infra }) {
+		return
+	}
+	o.updateStep(stepRef{st.si, gate.ID}, func(s *Step) { s.Soft = true })
 }
 
 // fixTier raises a fix to the heavy model for a cause's second attempt.

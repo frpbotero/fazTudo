@@ -111,6 +111,7 @@ func New(ctx context.Context, d Deps) *Server {
 	mux.HandleFunc("POST /api/pipeline/start", s.handleStart)
 	mux.HandleFunc("POST /api/pipeline/stop", s.handleStop)
 	mux.HandleFunc("POST /api/pipeline/retry", s.handleRetry)
+	mux.HandleFunc("POST /api/pipeline/revalidate", s.handleRevalidate)
 	mux.HandleFunc("POST /api/pipeline/resume", s.handleResume)
 	mux.HandleFunc("POST /api/pipeline/answer", s.handleAnswer)
 	mux.HandleFunc("POST /api/pipeline/reconcile", s.handleReconcile)
@@ -440,6 +441,26 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "retrying"})
+}
+
+// handleRevalidate judges a finished story again on the code its branch
+// already has, without developing it again.
+func (s *Server) handleRevalidate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Story int `json:"story"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.orch.Revalidate(body.Story); err != nil {
+		status := http.StatusUnprocessableEntity
+		if isConflict(err) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "revalidating"})
 }
 
 // handleAnswer records the answers to the product decisions a story waits

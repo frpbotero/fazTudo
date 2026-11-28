@@ -30,7 +30,7 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 			return 2
 		}
 		verb, rest = rest[0], rest[1:]
-	case "status", "logs", "stop", "resume", "retry", "why", "answer", "reconcile", "review-log":
+	case "status", "logs", "stop", "resume", "retry", "revalidate", "why", "answer", "reconcile", "review-log":
 	default:
 		fmt.Fprintf(errOut, "comando desconhecido: %s\n", command)
 		return 2
@@ -119,6 +119,16 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 		}
 		err = c.request(http.MethodPost, "/api/pipeline/retry", map[string]any{"story": *story, "step": *step}, nil)
 		if err == nil {
+			return c.waitRun(out, errOut)
+		}
+	case "revalidate/":
+		if *story < 0 {
+			fmt.Fprintln(errOut, "informe --story")
+			return 2
+		}
+		err = c.request(http.MethodPost, "/api/pipeline/revalidate", map[string]any{"story": *story}, nil)
+		if err == nil {
+			fmt.Fprintln(out, "Revalidando a US sobre o código já feito.")
 			return c.waitRun(out, errOut)
 		}
 	case "why/":
@@ -374,6 +384,9 @@ func printStoryLine(out io.Writer, story pipeline.StoryRun) {
 		return
 	}
 	line := fmt.Sprintf("%s: %s (%s, validação %s", story.ID, story.Title, story.Status, story.Validation.Label())
+	if story.Integration == pipeline.IntegrationStacked {
+		line += ", " + story.IntegrationNote
+	}
 	if story.Integration == pipeline.IntegrationBlocked {
 		line += ", fora da base: " + story.IntegrationNote
 	}

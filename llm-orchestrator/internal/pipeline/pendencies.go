@@ -81,6 +81,13 @@ func renderPendencies(run Run) string {
 			}
 			b.WriteString("\n")
 		}
+		if st.Integration == IntegrationStacked {
+			// In the review stack, not in the base: a person reviews it.
+			if st.Validation == ValidationReserved {
+				count++
+			}
+			fmt.Fprintf(&b, "\n%s: %s; revise antes de levar à base.\n", upperFirst(cmp.Or(st.IntegrationNote, "na pilha de revisão")), cmpValidation(st.Validation).Label())
+		}
 		if reason := notDelivered(st); reason != "" {
 			if b.Len() == header {
 				count++
@@ -292,4 +299,12 @@ func writeAssumed(b *bytes.Buffer, answers []PendingDecision) int {
 		fmt.Fprintf(b, "- %s → %s\n", a.Question, a.Answer)
 	}
 	return n
+}
+
+func upperFirst(s string) string {
+	r := []rune(s)
+	if len(r) == 0 {
+		return s
+	}
+	return strings.ToUpper(string(r[0])) + string(r[1:])
 }

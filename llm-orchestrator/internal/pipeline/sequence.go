@@ -291,6 +291,9 @@ type resumePoint struct {
 	si      int
 	stageAt int
 	started time.Time
+	// checkout says the story's branch must be checked out first: the story
+	// had finished and the repository went back to the base.
+	checkout bool
 }
 
 // runWaves develops the stories wave by wave; stories already finished (by an
@@ -318,6 +321,9 @@ func (o *Orchestrator) runStoriesInPlace(ctx context.Context, ss *session, opts 
 		if reason := o.dependencyBlock(ctx, ss, si, opts.Stories); reason != "" {
 			o.skipStory(si, reason)
 			continue
+		}
+		if resume != nil && resume.si == si && resume.checkout && !o.checkoutStory(ctx, ss, si) {
+			return false
 		}
 		st, startAt, fresh := o.storyTask(ss, opts, si, resume)
 		if !o.developStoryFrom(ctx, ss, st, startAt, fresh) {
@@ -598,6 +604,14 @@ func (o *Orchestrator) integrateWave(ctx context.Context, ss *session, opts Star
 		if run.Integration == IntegrationBlocked || run.Status == StepWaiting {
 			continue // already kept out by an unmet dependency, or not developed yet
 		}
+		if run.Validation == ValidationReserved && ss.policy.StackReservations() {
+			// Approved with reservations: the wave goes to the review stack.
+			if !o.openStack(ctx, ss) {
+				return false
+			}
+			candidates = append(candidates, si)
+			continue
+		}
 		if reason := promotable(run, ss.policy); reason != "" {
 			o.markIntegration(si, IntegrationBlocked, reason)
 			o.logf(LevelWarn, "%s fica fora da integração: %s. A branch %s fica para revisão.", run.Title, reason, run.Branch)
@@ -658,7 +672,7 @@ func (o *Orchestrator) integrateWave(ctx context.Context, ss *session, opts Star
 	if !o.mergeIntoBase(ctx, ss, strings.Join(labels, ", "), &p, merged) {
 		return false
 	}
-	p.Status = IntegrationIntegrated
+	p.Status, p.Reason = o.landed(ss, merged)
 	o.recordPromotion(p, merged)
 	o.updateGraph(ctx, ss) // the next wave sees the code just integrated
 	return true
