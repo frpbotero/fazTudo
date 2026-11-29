@@ -142,6 +142,11 @@ type StoryRun struct {
 	// rework time people logged for it.
 	Usage       *RunUsage     `json:"usage,omitempty"`
 	HumanReview []HumanReview `json:"human_review,omitempty"`
+	// Usage is what the story spent in this run, every attempt included;
+	// UsageAll what it spent in every run on this repository, this one
+	// included. Runs is how many runs it went through.
+	UsageAll *RunUsage `json:"usage_all,omitempty"`
+	Runs     int       `json:"runs,omitempty"`
 	// Reproduction is a bug fix's proof that its tests fail before the fix.
 	Reproduction *Reproduction `json:"reproduction,omitempty"`
 	// Acceptance is the functional QA's judgment of each scenario.
@@ -210,8 +215,10 @@ type Run struct {
 	Stack *Stack `json:"stack,omitempty"`
 	// Delivery is where the run's delivery package was written.
 	Delivery *Delivery `json:"delivery,omitempty"`
-	// Usage is what the run spent, as observed.
-	Usage *RunUsage `json:"usage,omitempty"`
+	// Usage is what the run spent, as observed; PrepUsage the part no story
+	// owns (discovery and the dependency analysis).
+	Usage     *RunUsage `json:"usage,omitempty"`
+	PrepUsage *RunUsage `json:"prep_usage,omitempty"`
 	// ID correlates everything the run recorded.
 	ID      string     `json:"id,omitempty"`
 	Stories []StoryRun `json:"stories"`

@@ -168,6 +168,62 @@ func appendJSONLine(path string, v any) error {
 	return errors.Join(err, f.Close())
 }
 
+// storyPrior is what one story spent in earlier runs, and in which runs.
+type storyPrior struct {
+	usage RunUsage
+	runs  map[string]bool
+}
+
+// priorUsage sums, per story ID, the calls the token log holds for repo: what
+// each story spent in the runs before this one. A simulation logs nothing
+// and reads nothing.
+func (o *Orchestrator) priorUsage(repo string, dry bool) map[string]*storyPrior {
+	o.usageMu.Lock()
+	path := o.usagePath
+	o.usageMu.Unlock()
+	if dry || path == "" {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	out := map[string]*storyPrior{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		var r UsageRecord
+		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Repo != repo || r.Story == "" {
+			continue
+		}
+		p := out[r.Story]
+		if p == nil {
+			p = &storyPrior{runs: map[string]bool{}}
+			out[r.Story] = p
+		}
+		p.runs[r.Run+"|"+r.RunID] = true
+		u := &p.usage
+		u.Calls++
+		if !r.Reported {
+			u.Unreported++
+			u.UnknownCost++
+			continue
+		}
+		u.InputTokens += r.InputTokens
+		u.CachedTokens += r.CachedTokens
+		u.OutputTokens += r.OutputTokens
+		u.ReasoningTokens += r.ReasoningTokens
+		u.Turns += r.Turns
+		if r.CostUSD > 0 {
+			u.CostObservedUSD += r.CostUSD
+		} else {
+			u.UnknownCost++
+		}
+	}
+	return out
+}
+
 // usageTotal sums the calls of one run.
 type usageTotal struct {
 	run, repo  string

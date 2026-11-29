@@ -240,6 +240,8 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 		return err
 	}
 	manifest := o.buildManifest(context.Background(), opts)
+	// Outside the lock: reading the token log can take a moment.
+	prior := o.priorUsage(o.ws.Path(), opts.DryRun)
 	o.mu.Lock()
 	if o.busyLocked() {
 		o.mu.Unlock()
@@ -267,6 +269,11 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 	runs := make([]StoryRun, len(opts.Stories))
 	for i, st := range opts.Stories {
 		runs[i] = StoryRun{ID: st.ID, Title: st.Title, Status: StepPending, Steps: o.freshSteps()}
+		if p, ok := prior[st.ID]; ok && st.ID != "" {
+			usage := p.usage
+			runs[i].UsageAll, runs[i].Runs = &usage, len(p.runs)
+		}
+		runs[i].Runs++
 	}
 	o.run = Run{
 		Running:    true,
