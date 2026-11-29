@@ -45,9 +45,13 @@ func (o *Orchestrator) account(story int, resp *provider.Response, policy worksp
 	}
 	o.mu.Lock()
 	// Copy on write: snapshots share the pointers and are read unlocked.
-	o.run.Usage = withUsage(o.run.Usage, func(u *RunUsage) { addUsage(u, resp, policy) })
+	add := func(u *RunUsage) { addUsage(u, resp, policy) }
+	o.run.Usage = withUsage(o.run.Usage, add)
+	if story < 0 {
+		// Discovery and the dependency analysis belong to no story.
+		o.run.PrepUsage = withUsage(o.run.PrepUsage, add)
+	}
 	if story >= 0 && story < len(o.run.Stories) {
-		add := func(u *RunUsage) { addUsage(u, resp, policy) }
 		o.run.Stories[story].Usage = withUsage(o.run.Stories[story].Usage, add)
 		o.run.Stories[story].UsageAll = withUsage(o.run.Stories[story].UsageAll, add)
 	}

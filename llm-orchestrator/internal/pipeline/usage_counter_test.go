@@ -32,8 +32,8 @@ func TestEveryCallUpdatesTheCountersAndNotifies(t *testing.T) {
 		t.Fatalf("usage = %+v / %+v / %+v", run.Usage, run.Stories[0].Usage, run.Stories[0].UsageAll)
 	}
 	o.account(-1, &provider.Response{Usage: exec.usage, Model: "m"}, o.ws.Policy())
-	if run = o.Snapshot(); run.Usage.Tokens() != 2100 || run.Stories[0].Usage.Tokens() != 1050 {
-		t.Errorf("a run-level call counts for the run only: %+v", run.Usage)
+	if run = o.Snapshot(); run.Usage.Tokens() != 2100 || run.Stories[0].Usage.Tokens() != 1050 || run.PrepUsage.Tokens() != 1050 {
+		t.Errorf("a run-level call counts for the run and the preparation only: %+v / %+v", run.Usage, run.PrepUsage)
 	}
 }
 
@@ -91,7 +91,7 @@ func TestStartingAStoryOverKeepsItsCounter(t *testing.T) {
 	o.run.Stories = []StoryRun{{ID: "US-1", Title: "US-1", UsageAll: &RunUsage{Calls: 7}, Runs: 2, Usage: &RunUsage{Calls: 3}}}
 	o.resetStoryLocked(0)
 	st := o.run.Stories[0]
-	if st.UsageAll == nil || st.UsageAll.Calls != 7 || st.Runs != 2 || st.Usage != nil {
+	if st.UsageAll == nil || st.UsageAll.Calls != 7 || st.Runs != 2 || st.Usage == nil || st.Usage.Calls != 3 {
 		t.Errorf("after reset: all %+v, runs %d, this attempt %+v", st.UsageAll, st.Runs, st.Usage)
 	}
 }

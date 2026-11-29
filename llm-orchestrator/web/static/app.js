@@ -67,7 +67,7 @@ Critérios de aceitação:
     sidebar: $('sidebar'), menuBtn: $('menuBtn'), scopeName: $('scopeName'), discoveryDot: $('discoveryDot'),
     navLive: $('navLive'), navIssues: $('navIssues'), crumbRepo: $('crumbRepo'), crumbView: $('crumbView'),
     topRun: $('topRun'), topElapsed: $('topElapsed'), topTokens: $('topTokens'), runStats: $('runStats'), runEmpty: $('runEmpty'),
-    waveTabs: $('waveTabs'), waveHead: $('waveHead'), lanes: $('lanes'), storyPanel: $('storyPanel'),
+    usageBoard: $('usageBoard'), waveTabs: $('waveTabs'), waveHead: $('waveHead'), lanes: $('lanes'), storyPanel: $('storyPanel'),
     storyHead: $('storyHead'), newRunLink: $('newRunLink'), qualityEditBtn: $('qualityEditBtn'),
     providerPicker: $('providerPicker'), modelSummary: $('modelSummary'), failoverToggle: $('failoverToggle'),
     cfgDefault: $('cfgDefault'), cfgFailover: $('cfgFailover'), persistInfo: $('persistInfo'),
@@ -957,6 +957,17 @@ Critérios de aceitação:
     viewStory = null;
     renderRun(snapshot.run);
   });
+  el.usageBoard.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-usage-story]');
+    if (!row) return;
+    const si = Number(row.dataset.usageStory);
+    const waves = runWaves(snapshot.run);
+    const at = waves.findIndex((w) => w.includes(si));
+    viewWave = at >= 0 ? at + 1 : null;
+    viewStory = si;
+    renderRun(snapshot.run);
+    el.storyPanel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
   el.lanes.addEventListener('click', (e) => {
     const lane = e.target.closest('[data-story]');
     if (!lane) return;
@@ -1056,7 +1067,10 @@ Critérios de aceitação:
       const status = groupStatus(statuses);
       const delivered = statuses.filter((s) => s === 'done' || s === 'warning').length;
       const label = waves.length === 1 ? 'Desenvolvimento' : `Onda ${n + 1}`;
-      const names = w.map((i) => storyLabel(list[i] || {}, i)).join(', ');
+      const names = w.map((i) => {
+        const u = list[i]?.usage;
+        return `${storyLabel(list[i] || {}, i)}${u?.calls ? `: ${fmtTokens(totalTokens(u))} tokens, ${fmtCost(u)}` : ''}`;
+      }).join('\n');
       tabs.push(`
         <button type="button" class="wave-tab" role="tab" data-wave="${n + 1}" data-status="${status}"
                 aria-selected="${shown === n + 1}" title="${esc(names)}">
@@ -1106,7 +1120,7 @@ Critérios de aceitação:
         <span class="lane-title">${esc(storyName(st))}</span>
         <span class="lane-now">${laneActivity(st)}</span>
         <span class="lane-bar"><span data-pct="${pct}"></span></span>
-        <span class="lane-foot num"><span>${done} de ${steps.length} etapas</span>${st.branch ? `<code title="${esc(st.branch)}">${esc(st.branch)}</code>` : ''}</span>
+        <span class="lane-foot num"><span>${done} de ${steps.length} etapas${st.usage?.calls ? ` · ${fmtTokens(totalTokens(st.usage))} tokens · ${esc(fmtCost(st.usage))}` : ''}</span>${st.branch ? `<code title="${esc(st.branch)}">${esc(st.branch)}</code>` : ''}</span>
       </button>`;
   }
 
@@ -1507,6 +1521,58 @@ Critérios de aceitação:
     return `<p class="note story-usage">${parts.join(' · ')}</p>`;
   }
 
+  // Tokens and cost of one usage, in a table cell, with the detail on hover.
+  function usageCell(u) {
+    if (!u?.calls) return '<td class="num muted">—</td><td class="num muted">—</td>';
+    return `<td class="num" title="${esc(usageTitle(u))}">${fmtTokens(totalTokens(u))}</td><td class="num">${esc(fmtCost(u))}</td>`;
+  }
+
+  // Each story's own counter beside the run's total: what it spent in this
+  // run and, when it ran before, in every run. The preparation (discovery,
+  // dependency analysis) belongs to no story and has its own row, so the
+  // rows add up to the total.
+  function renderUsageBoard(run) {
+    const list = run.stories || [];
+    if (!run.usage?.calls) {
+      el.usageBoard.hidden = true;
+      return;
+    }
+    const before = list.some((st) => (st.runs || 0) > 1);
+    const rows = list.map((st, i) => `
+      <tr data-usage-story="${i}" class="${i === currentStoryIndex(run) ? 'current' : ''}">
+        <td><span class="lane-id">${esc(storyLabel(st, i))}</span> <span class="muted">${esc(storyName(st))}</span></td>
+        <td>${pill(STORY_STATUS[st.status] || STORY_STATUS.pending)}</td>
+        ${usageCell(st.usage)}
+        ${before ? `${usageCell(st.usage_all)}<td class="num muted">${st.runs || 1}</td>` : ''}
+      </tr>`).join('');
+    const prep = run.prep_usage?.calls ? `
+      <tr class="prep"><td colspan="2">Preparação <span class="muted">(discovery e análise de dependências; de nenhuma US)</span></td>
+        ${usageCell(run.prep_usage)}${before ? '<td></td><td></td><td></td>' : ''}</tr>` : '';
+    const html = `
+      <summary>Consumo por US · total ${esc(fmtTokens(totalTokens(run.usage)))} tokens · ${esc(fmtCost(run.usage))}</summary>
+      <table class="waves-table usage-table">
+        <thead><tr><th>User Story</th><th>Situação</th><th class="num">Tokens nesta execução</th><th class="num">Custo</th>
+          ${before ? '<th class="num">Tokens em todas as execuções</th><th class="num">Custo</th><th class="num">Execuções</th>' : ''}</tr></thead>
+        <tbody>${rows}${prep}</tbody>
+        <tfoot><tr><td colspan="2">Total desta execução</td>${usageCell(run.usage)}${before ? '<td></td><td></td><td></td>' : ''}</tr></tfoot>
+      </table>
+      <p class="note">Atualizado a cada chamada de agente: os CLIs informam os tokens quando a chamada termina.</p>`;
+    el.usageBoard.hidden = false;
+    if (el.usageBoard.dataset.html !== html) {
+      el.usageBoard.innerHTML = html;
+      el.usageBoard.dataset.html = html;
+    }
+  }
+
+  // The story the page shows, for marking its row.
+  function currentStoryIndex(run) {
+    const list = run.stories || [];
+    if (list.length === 1) return 0;
+    if (viewStory !== null) return viewStory;
+    const running = list.findIndex((st) => st.status === 'running');
+    return running;
+  }
+
   function renderStats(run) {
     const list = run.stories || [];
     const elapsed = `<span data-elapsed="${esc(run.started_at)}"${run.finished_at ? ` data-end="${esc(run.finished_at)}"` : ''}></span>`;
@@ -1561,6 +1627,7 @@ Critérios de aceitação:
     el.topTokens.textContent = run.usage?.calls ? `${fmtTokens(totalTokens(run.usage))} tokens · ${fmtCost(run.usage)}` : '';
     el.topTokens.title = usageTitle(run.usage);
     renderStats(run);
+    renderUsageBoard(run);
 
     const list = run.stories || [];
     const runSteps = [run.discovery, run.analysis].filter(Boolean);
