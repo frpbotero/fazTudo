@@ -273,6 +273,26 @@ func TestPolicyDefaultsToParallelAndKeepsSequential(t *testing.T) {
 	}
 }
 
+func TestPolicyFastPath(t *testing.T) {
+	if !DefaultPolicy().FastPathOn() {
+		t.Error("the fast path is on by default")
+	}
+	m, _ := NewManager(t.TempDir())
+	p := m.Policy()
+	p.FastPath = " AUTO "
+	if saved, err := m.SetPolicy(p); err != nil || saved.FastPath != "" || !saved.FastPathOn() {
+		t.Errorf("auto is the default, stored empty: %+v %v", saved.FastPath, err)
+	}
+	p.FastPath = "off"
+	if saved, err := m.SetPolicy(p); err != nil || saved.FastPathOn() {
+		t.Errorf("off not kept: %q %v", saved.FastPath, err)
+	}
+	p.FastPath = "sempre"
+	if _, err := m.SetPolicy(p); err == nil {
+		t.Error("unknown fast_path accepted")
+	}
+}
+
 func TestPolicyFlowNormalization(t *testing.T) {
 	p := DefaultPolicy()
 	p.Flow, p.DisabledStages = FlowCustom, []string{"docs", "arch", "bogus", "docs"}

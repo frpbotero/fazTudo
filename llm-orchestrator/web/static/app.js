@@ -84,7 +84,7 @@ Critérios de aceitação:
     qMigrationChecks: $('qMigrationChecks'), qBenchmarkChecks: $('qBenchmarkChecks'),
     qProfiles: $('qProfiles'), qProfilesNote: $('qProfilesNote'),
     qScmMode: $('qScmMode'), qScmReviewFrom: $('qScmReviewFrom'), qScmDraft: $('qScmDraft'),
-    qMaxLine: $('qMaxLine'), qTimeout: $('qTimeout'), qCandidates: $('qCandidates'), qMode: $('qMode'), qFlow: $('qFlow'), qFlowNote: $('qFlowNote'), qStages: $('qStages'), qGit: $('qGit'), qMaxTurns: $('qMaxTurns'), qStopOnTurnLimit: $('qStopOnTurnLimit'), qPromoteUnverified: $('qPromoteUnverified'), qStrictCommands: $('qStrictCommands'), qAgentCommands: $('qAgentCommands'), qEphemeralStacks: $('qEphemeralStacks'),
+    qMaxLine: $('qMaxLine'), qTimeout: $('qTimeout'), qCandidates: $('qCandidates'), qMode: $('qMode'), qFlow: $('qFlow'), qFlowNote: $('qFlowNote'), qStages: $('qStages'), qGit: $('qGit'), qMaxTurns: $('qMaxTurns'), qStopOnTurnLimit: $('qStopOnTurnLimit'), qFastPath: $('qFastPath'), qPromoteUnverified: $('qPromoteUnverified'), qStrictCommands: $('qStrictCommands'), qAgentCommands: $('qAgentCommands'), qEphemeralStacks: $('qEphemeralStacks'),
     promptsError: $('promptsError'), promptList: $('promptList'), promptForm: $('promptForm'), promptTitle: $('promptTitle'),
     promptDescription: $('promptDescription'), promptParts: $('promptParts'), promptWarning: $('promptWarning'), promptValue: $('promptValue'),
     promptDefault: $('promptDefault'), promptContractBox: $('promptContractBox'), promptContract: $('promptContract'), promptDiscard: $('promptDiscard'),
@@ -661,6 +661,7 @@ Critérios de aceitação:
     el.qGit.checked = p.git;
     el.qMaxTurns.value = p.max_turns || '';
     el.qStopOnTurnLimit.checked = !!p.stop_on_turn_limit;
+    el.qFastPath.checked = p.fast_path !== 'off';
     el.qPromoteUnverified.checked = !!p.promote_unverified;
     el.qStrictCommands.checked = !!p.strict_commands;
     el.qAgentCommands.value = (p.agent_commands || []).join('\n');
@@ -681,7 +682,11 @@ Critérios de aceitação:
 
   el.qualityForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    // Starts from the saved policy: the PUT replaces it whole, and options the
+    // form does not show (decisions, reservations, env_setup…) must survive.
     const policy = {
+      ...(snapshot?.workspace?.policy || {}),
+      fast_path: el.qFastPath.checked ? '' : 'off',
       auto_checks: el.qAuto.checked,
       checks: parseCommands(el.qChecks.value),
       profiles: el.qProfiles.value.split(',').map((x) => x.trim()).filter(Boolean),
@@ -1000,6 +1005,7 @@ Critérios de aceitação:
     architect: '',
     heuristic: 'Simulação: escolha por palavras-chave da US.',
     fallback: 'O arquiteto não retornou um plano; todos os agentes foram executados.',
+    fast: 'Via rápida: mudança trivial de risco baixo, sem especificação nem arquiteto.',
   };
   const finished = (s) => ['done', 'skipped', 'omitted', 'warning'].includes(s.status);
   // Canceled steps are hidden, except the one an interrupted run resumes from.
