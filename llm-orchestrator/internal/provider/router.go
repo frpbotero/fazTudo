@@ -62,6 +62,8 @@ type Request struct {
 	// Prefer tries this provider first, such as a different one for review;
 	// the others stay as failover.
 	Prefer ID
+	// OnEvent receives the agent's actions while it runs; see Invocation.
+	OnEvent func(Event)
 }
 
 // Response is the result of a successful task.
@@ -431,6 +433,7 @@ func (r *Router) Execute(ctx context.Context, req Request, logf Logf) (*Response
 			MaxTurns: req.MaxTurns,
 			Commands: req.Commands,
 			ReadDirs: req.ReadDirs,
+			OnEvent:  req.OnEvent,
 		}
 		if req.Tier == TierLight {
 			if p.cli.LightModel != "" {

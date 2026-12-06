@@ -34,6 +34,7 @@ func (o *Orchestrator) markRunning(ref stepRef, started time.Time) {
 	o.updateStep(ref, func(s *Step) {
 		s.Status = StepRunning
 		s.StartedAt = &started
+		s.Activity = nil
 	})
 }
 
@@ -74,6 +75,9 @@ func (o *Orchestrator) recordDone(ref stepRef, resp *provider.Response, elapsed 
 		s.Effort = resp.Effort
 		s.Output = resp.Output
 		s.DurationMS = elapsed.Milliseconds()
+		// The output replaces the live activity; a failed step keeps it,
+		// to show what the agent was doing when it failed.
+		s.Activity = nil
 	})
 	resp.Duration = elapsed
 }

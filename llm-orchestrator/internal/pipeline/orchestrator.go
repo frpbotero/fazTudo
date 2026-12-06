@@ -97,6 +97,8 @@ type Orchestrator struct {
 	scmFor func(ctx context.Context, dir string) (scm.Provider, error)
 	// agentSlots bound the run's agent calls at once.
 	agentSlots *fairSlots
+	// activity spaces the UI updates of agents' live actions.
+	activity activityThrottle
 	// lanes are the stories running side by side: a failure of one of them
 	// stops that story, not the run, unless it is global.
 	lanes    map[int]bool
