@@ -416,6 +416,10 @@ type Assessment struct {
 	// ChangeReason why, required for a trivial one.
 	Change       string `json:"change_type,omitempty"`
 	ChangeReason string `json:"change_reason,omitempty"`
+	// Files are the files Passo 0 expects the story to touch and Areas the
+	// implementers it needs (backend, frontend): they decide the fast path.
+	Files []string `json:"files,omitempty"`
+	Areas []string `json:"areas,omitempty"`
 }
 
 // Passo 0 decisions.

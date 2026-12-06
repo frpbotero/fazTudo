@@ -98,6 +98,7 @@ func (o *Orchestrator) applyAssessment(ss *session, st *storyState, ref stepRef,
 	}
 	o.updateStep(ref, func(s *Step) { s.Note = "Decisão: " + decisionLabel(r.Decision) + "; " + changeLabel(kind) })
 	o.logf(LevelInfo, "Passo 0: %s; %s.", decisionLabel(r.Decision), changeLabel(kind))
+	o.tryFastPath(ss, st, a, kind)
 	return false
 }
 

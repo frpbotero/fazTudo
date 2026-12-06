@@ -170,7 +170,8 @@ const assessInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" 
 	"```json\n{\"decision\": \"reuse\" | \"extend\" | \"refactor\" | \"implement\" | \"block\", \"reason\": \"evidência curta\", " +
 	"\"criteria\": [{\"criterion\": \"critério de aceite\", \"status\": \"existente\" | \"parcial\" | \"ausente\" | \"ambiguo\", \"evidence\": \"arquivo:linha ou por que é ambíguo\"}], " +
 	"\"pending_decisions\": [{\"question\": \"decisão de produto que a US não define\", \"options\": [\"alternativa\"], \"impact\": \"o que muda conforme a resposta\"}], " +
-	"\"change_type\": \"bug\" | \"feature\" | \"refactor\" | \"trivial\", \"change_reason\": \"obrigatório para trivial: por que não muda comportamento\"}\n```\n" +
+	"\"change_type\": \"bug\" | \"feature\" | \"refactor\" | \"trivial\", \"change_reason\": \"obrigatório para trivial: por que não muda comportamento\", " +
+	"\"files\": [\"arquivos que a mudança deve tocar\"], \"areas\": [\"backend\" | \"frontend\"]}\n```\n" +
 	"reuse = existe e atende todos os critérios de aceite (US encerrada sem implementar); " +
 	"extend = existe em parte (só o delta); refactor = existe com modelo incompatível; " +
 	"implement = não existe e dependências prontas; block = dependência ausente. " +
@@ -180,7 +181,8 @@ const assessInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" 
 	"Não invente a resposta nem reescreva a US. reuse e block só com evidência no código (arquivo:linha). " +
 	"change_type: bug = comportamento errado a corrigir; refactor = mesma conduta, outra estrutura, sem acrescentar nem remover comportamento " +
 	"(US que remove ou desativa funcionalidade é feature, mesmo com decision refactor); " +
-	"trivial = texto, configuração ou ajuste sem mudança de comportamento; feature = o resto."
+	"trivial = texto, configuração ou ajuste sem mudança de comportamento; feature = o resto. " +
+	"files: os arquivos que você espera editar (caminho relativo); areas: quem implementa."
 
 const specInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" +
 	"```json\n{\"tests\": [{\"id\": \"UT-CART-01\", \"description\": \"o que verifica\", \"kind\": \"unit\" | \"integration\" | \"e2e\"}]}\n```\n" +

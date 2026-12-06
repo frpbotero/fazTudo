@@ -568,7 +568,9 @@ type storyState struct {
 	// verifiedKey is what the approved repository held (content and commands).
 	verifiedKey string
 	blocked     string // Passo 0 reason when the story cannot be developed yet
-	pending     int    // issues a gate could not get fixed within its rounds
+	// fast runs the story on the fast path (fastpath.go).
+	fast    bool
+	pending int // issues a gate could not get fixed within its rounds
 	// inconclusive counts gates that never produced a valid verdict.
 	inconclusive int
 	// risk is what the policy's risk rules found so far; it only grows.
@@ -1014,6 +1016,10 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 			return false
 		}
 	}
+	if startAt > 0 {
+		// A resumed story keeps the path Passo 0 put it on.
+		st.fast = o.storyRun(st.si).FastPath
+	}
 	o.planAudit(ss, st)
 	o.assessStoryRisk(ss, st, nil)
 	o.annotateNeeds(ss, st)
@@ -1025,7 +1031,9 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 		st.stageAt = stageIndex
 		if stage.Gate || stage.Verifier {
 			// The real diff may raise the risk set from the story's text.
-			o.assessStoryRisk(ss, st, o.changedFiles(ss, st.started))
+			changed := o.changedFiles(ss, st.started)
+			o.assessStoryRisk(ss, st, changed)
+			o.checkFastPath(ss, st, changed)
 			if !o.runLateSpecialties(ctx, ss, st) {
 				return false
 			}
@@ -1038,6 +1046,9 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 		}
 		if st.reused && !stage.Verifier {
 			continue // skipped when Passo 0 found the story done
+		}
+		if st.fast && !fastKeeps(stage, st.plan) && !st.requiredByRisk(stage.ID) {
+			continue // marked as omitted when the fast path was taken
 		}
 		ref := stepRef{st.si, stage.ID}
 		if waves := st.plan.parallelWaves(); stage.Implementer && waves != nil && !ss.policy.Sequential {
@@ -1074,7 +1085,7 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 		var ok bool
 		lenses := activeLenses(stage.Lenses, st.plan)
 		switch {
-		case len(lenses) > 1 && ss.policy.ParallelLenses:
+		case len(lenses) > 1 && ss.policy.ParallelLenses && !st.fast:
 			resp, ok = o.runLenses(ctx, ss, st, stage, lenses, ref)
 		case stage.Implementer && ss.policy.Candidates > 1 && canIsolate(ss):
 			resp, ok = o.runCandidates(ctx, ss, st, stage, ref)

@@ -147,7 +147,20 @@ type Policy struct {
 	// answers; DecisionsAssume never stops: it adopts each decision's
 	// recommended option, goes on and lists what it assumed for review.
 	Decisions string `json:"decisions,omitempty"`
+	// FastPath lets a trivial, low-risk story skip the planning stages:
+	// FastPathAuto (default) when Passo 0 and the risk rules agree it is
+	// small; FastPathOff runs the whole flow for every story.
+	FastPath string `json:"fast_path,omitempty"`
 }
+
+// Fast path policies.
+const (
+	FastPathAuto = "auto"
+	FastPathOff  = "off"
+)
+
+// FastPathOn reports whether trivial stories may take the fast path.
+func (p Policy) FastPathOn() bool { return p.FastPath != FastPathOff }
 
 // Decision policies.
 const (
@@ -276,6 +289,10 @@ func (p Policy) Normalize() Policy {
 	}
 	if len(p.EnvReset) == 0 {
 		p.EnvReset = nil
+	}
+	p.FastPath = strings.ToLower(strings.TrimSpace(p.FastPath))
+	if p.FastPath == FastPathAuto {
+		p.FastPath = ""
 	}
 	p.Decisions = strings.ToLower(strings.TrimSpace(p.Decisions))
 	if p.Decisions == DecisionsAsk {
@@ -423,6 +440,9 @@ func (p Policy) Validate() error {
 	}
 	if !slices.Contains([]string{"", DecisionsAsk, DecisionsAssume}, p.Decisions) {
 		return fmt.Errorf("decisions desconhecido: %q (use %q ou %q)", p.Decisions, DecisionsAsk, DecisionsAssume)
+	}
+	if !slices.Contains([]string{"", FastPathAuto, FastPathOff}, p.FastPath) {
+		return fmt.Errorf("fast_path desconhecido: %q (use %q ou %q)", p.FastPath, FastPathAuto, FastPathOff)
 	}
 	if !slices.Contains([]string{"", ReservationsBlock, ReservationsStack}, p.Reservations) {
 		return fmt.Errorf("reservations desconhecido: %q (use %q ou %q)", p.Reservations, ReservationsBlock, ReservationsStack)
