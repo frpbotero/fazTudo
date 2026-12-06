@@ -16,6 +16,7 @@ pipeline sem precisar ler tudo.
 | `scheduler.go` | fila única de agentes e trava de recursos |
 | `budget.go` | orçamento, custo e classes de falha |
 | `steps.go` | atualizações das etapas e do log, sempre sob a trava |
+| `artifacts.go` | saída completa de cada etapa em disco, ao lado do journal; prompt que corta uma saída aponta para o arquivo |
 | `activity.go` | atividade ao vivo do agente na etapa ("Lendo…", "Editando…"): redigida, limitada e sem gravar o journal |
 | `discovery.go` | discovery do repositório e grafo |
 | `promotion.go`, `reconcile.go`, `review_scm.go` | o que entra na base, por repositório, e o PR |

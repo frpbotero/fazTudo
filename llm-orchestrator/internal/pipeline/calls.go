@@ -79,6 +79,7 @@ func (o *Orchestrator) recordDone(ref stepRef, resp *provider.Response, elapsed 
 		// to show what the agent was doing when it failed.
 		s.Activity = nil
 	})
+	o.saveArtifact(ref, resp.Output)
 	resp.Duration = elapsed
 }
 

@@ -56,6 +56,13 @@ func (o *Orchestrator) limited(req provider.Request) provider.Request {
 	if dir := skillsDir(); dir != "" {
 		req.ReadDirs = []string{dir}
 	}
+	o.mu.RLock()
+	artifacts := o.artifactRootLocked()
+	o.mu.RUnlock()
+	if fi, err := os.Stat(artifacts); artifacts != "" && err == nil && fi.IsDir() {
+		// Read-only: the saved outputs of earlier steps a prompt points at.
+		req.ReadDirs = append(req.ReadDirs, artifacts)
+	}
 	if req.ReadOnly {
 		req.MaxTurns = l.readTurns
 		if req.Diagnose {

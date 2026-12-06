@@ -391,6 +391,7 @@ func (o *Orchestrator) newStoryContext(si int, opts StartOptions, ss *session) s
 	o.mu.RLock()
 	defer o.mu.RUnlock()
 	sc.Answers = slices.Clone(o.run.Stories[si].Answers)
+	sc.ArtifactPath = artifactLookup(storyArtifactDir(o.artifactRootLocked(), si))
 	wave := storyWave(o.run.Stories, si)
 	for i, s := range opts.Stories {
 		switch w := storyWave(o.run.Stories, i); {
