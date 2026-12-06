@@ -119,6 +119,7 @@ func diagnoseConfig(d *Diagnosis, repo string, policy workspace.Policy, checks [
 			fmt.Sprintf("Exemplo: %s. Uma US que altere migrations fica com a verificação delas inconclusiva e não é aprovada.", files[0]),
 			"Configure migration_checks: recriar um banco descartável, aplicar, reverter e aplicar de novo.")
 	}
+	diagnoseDeps(d, repo, policy, checks)
 	heavy := slices.ContainsFunc(checks, quality.Heavy)
 	if heavy && len(policy.EnvSetup) == 0 {
 		d.add(DiagnosisWarn, "Os testes usam serviços e o FazTudo não os prepara",
@@ -134,6 +135,28 @@ func diagnoseConfig(d *Diagnosis, repo string, policy workspace.Policy, checks [
 		d.add(DiagnosisWarn, "Uma US reprovada só na revisão para as que dependem dela",
 			"reservations está em block: com todos os comandos verdes e uma revisão aberta, a US fica fora da base e as dependentes não rodam.",
 			`Use "reservations": "stack" para levá-la a uma pilha de revisão e seguir com as dependentes.`)
+	}
+}
+
+// diagnoseDeps finds the packages the commands run in whose dependencies
+// are not installed. Worktrees link the repository's installed folders, so a
+// missing one is installed in each worktree, or stops the run when no
+// lockfile says what to install.
+func diagnoseDeps(d *Diagnosis, repo string, policy workspace.Policy, checks []quality.Command) {
+	missing, installable := quality.MissingDeps(repo, checkDirs(checks, quality.PackageDirs(repo)))
+	for i, m := range missing {
+		switch {
+		case installable[i]:
+			d.add(DiagnosisWarn, "Dependências não instaladas em "+m.Dir,
+				"O FazTudo as instala a partir do lockfile antes da primeira US, sem scripts de ciclo de vida.",
+				"Instale-as você mesmo (ex.: npm ci) se o projeto precisar de postinstall, ou configure worktree_setup.")
+		case len(policy.WorktreeSetup) > 0:
+			d.add(DiagnosisWarn, "Dependências não instaladas em "+m.Dir, m.Reason+"; worktree_setup deve prepará-las.", "")
+		default:
+			d.add(DiagnosisError, "Dependências indisponíveis em "+m.Dir,
+				m.Reason+": os comandos desse pacote saem com \"command not found\" e a execução para antes da primeira US.",
+				"Instale as dependências no repositório, versione um lockfile ou configure worktree_setup.")
+		}
 	}
 }
 

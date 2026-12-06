@@ -38,6 +38,9 @@ const (
 	causeInherited  = "inherited"
 	causeInfra      = "infra"
 	causeUnverified = "unverified"
+	// causePreexisting is a failure the baseline already had, in a file the
+	// story did not change: no agent of this story is asked to fix it.
+	causePreexisting = "preexisting"
 	// causeHuman is a cause the gate said no agent can settle.
 	causeHuman = "human"
 )
@@ -67,6 +70,9 @@ type Cause struct {
 	// History records what each attempt did, so the next one does not repeat it.
 	History    []string `json:"history,omitempty"`
 	Reassigned bool     `json:"reassigned,omitempty"`
+	// Static marks a cause found by a static check, which every assessment
+	// re-runs: when it is gone it is fixed, even if commands were skipped.
+	Static bool `json:"static,omitempty"`
 }
 
 // issueCauses returns the fingerprints an issue stands for.
@@ -151,6 +157,7 @@ func (o *Orchestrator) triage(ss *session, st *storyState, issues []Issue) []Iss
 				c.Title = cmp.Or(c.Title, causeTitle(is, i))
 				c.Source = cmp.Or(c.Source, is.Location)
 				c.Owner = cmp.Or(c.Owner, is.Agent)
+				c.Static = c.Static || is.Check != ""
 				if c.Status != causeBlocked {
 					c.Status = status
 				}
@@ -180,6 +187,9 @@ func (o *Orchestrator) classify(st *storyState, is Issue, changed []string) (sta
 	}
 	if origin := o.inheritedOrigin(st, fingerprints); origin != "" && !touchesChanges(is, changed) {
 		return causeInherited, "Já pendente em " + origin + "; esta US não alterou o arquivo da falha."
+	}
+	if is.Origin == originPreexisting && !touchesChanges(is, changed) {
+		return causePreexisting, "Já falhava antes da US, num arquivo que ela não alterou."
 	}
 	exhausted := func(f string) bool { return known[f].Attempts >= maxCauseAttempts }
 	if !slices.ContainsFunc(fingerprints, func(f string) bool { return !exhausted(f) }) {
@@ -231,7 +241,7 @@ func (o *Orchestrator) closeCauses(st *storyState, issues []Issue) {
 		switch {
 		case remaining[fingerprint]:
 			status = causePending
-		case st.skipped:
+		case st.skipped && !c.Static:
 			status = causeUnverified
 		}
 		o.updateCause(st.si, fingerprint, func(c *Cause) { c.Status = status })
@@ -277,6 +287,7 @@ func (o *Orchestrator) settleNote(st *storyState, issues []Issue) string {
 	for _, kind := range []struct{ status, label string }{
 		{causeInfra, "de infraestrutura (tempo limite ou ambiente indisponível)"},
 		{causeInherited, "herdada(s) de US anterior"},
+		{causePreexisting, "preexistente(s) na base"},
 		{causeHuman, "para revisão humana"},
 		{causeBlocked, "bloqueada(s)"},
 		{causePending, "que persistiu(ram) após as tentativas"},

@@ -249,6 +249,9 @@ func (st *storyState) note(a assessment) {
 // layer that fails: tests of code that does not compile only repeat the error.
 func (o *Orchestrator) assessChecks(ctx context.Context, ss *session, st *storyState, dir string, changed []string, checks []quality.Command) (assessment, bool) {
 	var a assessment
+	if !ss.dry {
+		o.provisionDeps(ctx, ss, dir)
+	}
 	timeout := time.Duration(ss.policy.CheckTimeoutS) * time.Second
 	failedLayer := -1
 	for _, c := range quality.InLayers(checks) {
@@ -273,7 +276,7 @@ func (o *Orchestrator) assessChecks(ctx context.Context, ss *session, st *storyS
 
 	a.findings = append(a.findings, quality.Syntax(ctx, dir, changed)...)
 	a.findings = append(a.findings, quality.Format(ctx, dir, changed)...)
-	a.findings = append(a.findings, quality.Readability(dir, changed, ss.policy.MaxLineLength)...)
+	a.findings = append(a.findings, quality.Readability(dir, changed, ss.policy.MaxLineLength, o.addedLines(ctx, ss, st, dir, changed))...)
 	for _, f := range a.findings {
 		severity := "média"
 		if f.Check == "syntax" {
@@ -284,6 +287,7 @@ func (o *Orchestrator) assessChecks(ctx context.Context, ss *session, st *storyS
 			Severity:    severity,
 			Description: findingLabel(f.Check) + ": " + f.Message,
 			Location:    findingLocation(f),
+			Check:       f.Check,
 		})
 	}
 
@@ -360,7 +364,13 @@ func (o *Orchestrator) commandFailure(ss *session, st *storyState, c quality.Com
 	}
 	parsed := r
 	parsed.Failures = failures
-	if why := quality.Unreachable(parsed); why != "" {
+	if why := quality.MissingTool(r); why != "" {
+		// The command could not even start: its dependencies are not
+		// installed where it ran. Editing code cannot change that.
+		is.Infra = true
+		is.InfraReason = missingToolReason(why)
+		is.Description = "[Ambiente indisponível: " + why + "] " + is.Description
+	} else if why := quality.Unreachable(parsed); why != "" {
 		// A service the tests need is down: no agent can fix that, and asking
 		// one only spends fix rounds on code that never ran.
 		is.Infra = true
@@ -458,6 +468,20 @@ func (o *Orchestrator) sweepLeftovers(roots, patterns []string) {
 }
 
 // changedFiles lists files modified since t, excluding protected inputs.
+// addedLines maps the changed files to the lines the story wrote since it
+// started, so the readability check judges those and not the older code
+// around them. nil, which judges whole files, without git or a start commit.
+func (o *Orchestrator) addedLines(ctx context.Context, ss *session, st *storyState, dir string, changed []string) map[string][]int {
+	if ss.git == nil || dir != ss.repo || st == nil || st.startCommit == "" || len(changed) == 0 {
+		return nil
+	}
+	added, err := ss.git.AddedLines(ctx, st.startCommit, changed)
+	if err != nil {
+		return nil
+	}
+	return added
+}
+
 func (o *Orchestrator) changedFiles(ss *session, t time.Time) []string {
 	protected := ss.guard.Files()
 	changed := slices.DeleteFunc(quality.ChangedSince(ss.repo, t), func(f string) bool {
@@ -812,6 +836,10 @@ func (o *Orchestrator) verificationKey(ss *session, st *storyState) string {
 }
 
 // unreachableReason tells the person what to do about a service that is down.
+func missingToolReason(line string) string {
+	return "Ferramenta do projeto ausente (" + line + "): as dependências não estão instaladas onde o comando rodou. Não indica erro no código."
+}
+
 func unreachableReason(line string) string {
 	return "Serviço do ambiente indisponível (" + line + "); suba o banco ou o serviço e rode de novo. Não indica erro no código."
 }

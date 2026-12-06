@@ -133,3 +133,33 @@ func TestDiagnosisRunsTheCommandsAndTellsEnvironmentFromCode(t *testing.T) {
 }
 
 func slicesContainsError(d Diagnosis) bool { return !d.Ready() }
+
+// A package the commands run in, with nothing installed: installable from
+// its lockfile is a warning; without one every verification would fail on
+// "command not found", which blocks.
+func TestDiagnosisFindsPackagesWithoutDependencies(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, repo, "api/package.json", `{"devDependencies":{"eslint":"9"}}`)
+	writeFile(t, repo, "api/package-lock.json", "{}")
+	writeFile(t, repo, "web/package.json", `{"devDependencies":{"vite":"6"}}`)
+	writeFile(t, repo, "docs/package.json", `{"devDependencies":{"vitepress":"1"}}`) // no command runs there
+	policy := workspace.DefaultPolicy()
+	policy.Git = false
+	checks := []quality.Command{{Name: "api: lint", Run: "cd api && npm run lint"}, {Name: "web: build", Run: "cd web && npm run build"}}
+
+	var d Diagnosis
+	diagnoseConfig(&d, repo, policy, checks)
+
+	if f := findingTitled(d, "Dependências não instaladas em api"); f == nil || f.Level != DiagnosisWarn {
+		t.Errorf("api: %+v", f)
+	}
+	if f := findingTitled(d, "Dependências indisponíveis em web"); f == nil || f.Level != DiagnosisError || !strings.Contains(f.Detail, "sem lockfile") {
+		t.Errorf("web: %+v", f)
+	}
+	if findingTitled(d, "docs") != nil {
+		t.Error("a package no command runs in does not matter")
+	}
+	if d.Ready() {
+		t.Error("a package that cannot get its dependencies blocks")
+	}
+}

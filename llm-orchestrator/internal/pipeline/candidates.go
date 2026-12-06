@@ -48,10 +48,6 @@ var SelectorStage = Stage{
 	System:   "Compara implementações da mesma tarefa, escolhe a melhor. Ordem: atende toda a US; correta; simples e legível; segue convenções.",
 }
 
-// dependencyDirs are ignored directories linked into each worktree so the
-// project commands find installed dependencies.
-var dependencyDirs = []string{"node_modules", ".venv", "venv"}
-
 const maxCandidateDiff = 15_000
 
 // candidate is the working state of one alternative.
@@ -118,7 +114,7 @@ func (o *Orchestrator) runCandidates(ctx context.Context, ss *session, st *story
 		}
 		c := &candidate{Candidate: Candidate{ID: string(letters[i]), Strategy: candidateStrategies[i]}, dir: dir, work: filepath.Join(dir, prefix)}
 		cands[i] = c
-		linkDependencies(ss.repo, c.work, ss.git.Nested())
+		o.prepareWorktree(ctx, ss, c.work)
 	}
 
 	prompt := buildPrompt(stage, st.sc, ss.report, o.stepsBefore(ref))
@@ -158,7 +154,7 @@ func (o *Orchestrator) runCandidates(ctx context.Context, ss *session, st *story
 			continue
 		}
 		work := vcs.At(c.work)
-		commit, err := work.CommitAll(ctx, fmt.Sprintf("faztudo(%s): %s — candidato %s", storyLabel(st.sc.Story), stage.Title, c.ID), dependencyPaths(work.Nested())...)
+		commit, err := work.CommitAll(ctx, fmt.Sprintf("faztudo(%s): %s — candidato %s", storyLabel(st.sc.Story), stage.Title, c.ID), dependencyPaths(c.work, work.Nested())...)
 		switch {
 		case err != nil:
 			c.Note = "commit falhou: " + err.Error()
@@ -301,31 +297,4 @@ func filesOf(c *vcs.Commit) []vcs.FileChange {
 		return nil
 	}
 	return c.Files
-}
-
-// dependencyPaths lists the dependency directories of a repository and of its
-// nested repositories, relative to it.
-func dependencyPaths(nested []string) []string {
-	paths := slices.Clone(dependencyDirs)
-	for _, n := range nested {
-		for _, name := range dependencyDirs {
-			paths = append(paths, n+"/"+name)
-		}
-	}
-	return paths
-}
-
-// linkDependencies symlinks installed dependencies from the repository into a
-// worktree, where ignored directories do not exist.
-func linkDependencies(repo, work string, nested []string) {
-	for _, name := range dependencyPaths(nested) {
-		src := filepath.Join(repo, name)
-		if _, err := os.Stat(src); err != nil {
-			continue
-		}
-		if _, err := os.Lstat(filepath.Join(work, name)); err == nil {
-			continue
-		}
-		_ = os.Symlink(src, filepath.Join(work, name))
-	}
 }

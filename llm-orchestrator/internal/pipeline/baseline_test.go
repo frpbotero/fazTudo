@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,13 @@ func TestFailureThatWasThereBeforeIsLabeledPreexistingAndStillBlocks(t *testing.
 	}
 	if st.Validation != ValidationFailed {
 		t.Errorf("a preexisting failure is still a failure: %s", st.Validation)
+	}
+	// It is in a file the story never touched: no fixer is asked for it.
+	if slices.ContainsFunc(st.Steps, func(s Step) bool { return s.Kind == "fix" }) {
+		t.Errorf("a preexisting failure must not reach an agent: %s", joinedStepIDs(st.Steps))
+	}
+	if len(st.Causes) != 1 || st.Causes[0].Status != causePreexisting {
+		t.Errorf("causes = %+v", st.Causes)
 	}
 }
 

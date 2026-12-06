@@ -190,7 +190,7 @@ func (o *Orchestrator) startCleanupBranch(ctx context.Context, ss *session, area
 func (o *Orchestrator) leaveCleanupBranch(ss *session) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if _, err := ss.git.CommitAll(ctx, "faztudo(saude): trabalho interrompido", dependencyPaths(ss.git.Nested())...); err != nil {
+	if _, err := ss.git.CommitAll(ctx, "faztudo(saude): trabalho interrompido", dependencyPaths(ss.repo, ss.git.Nested())...); err != nil {
 		o.logf(LevelWarn, "Alterações da limpeza não salvas: %v.", err)
 	}
 	if err := ss.git.SwitchBranches(ctx, ss.bases); err != nil {
@@ -244,7 +244,7 @@ func (o *Orchestrator) commitCleanup(ctx context.Context, ss *session, area stri
 	if ss.git == nil {
 		changed = quality.ChangedSince(ss.repo, started)
 	} else {
-		c, err := ss.git.CommitAll(ctx, "faztudo(saude): "+areaLabel(area), dependencyPaths(ss.git.Nested())...)
+		c, err := ss.git.CommitAll(ctx, "faztudo(saude): "+areaLabel(area), dependencyPaths(ss.repo, ss.git.Nested())...)
 		if err != nil {
 			o.logf(LevelWarn, "Não foi possível versionar a limpeza: %v.", err)
 		}

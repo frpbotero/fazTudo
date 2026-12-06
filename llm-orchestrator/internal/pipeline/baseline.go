@@ -139,7 +139,12 @@ func (o *Orchestrator) takeBaseline(ctx context.Context, ss *session, st *storyS
 			b.Failing[c.Name] = quality.Fingerprints(failures)
 			parsed := r
 			parsed.Failures = failures
-			why := quality.UnreachableBefore(parsed)
+			why := ""
+			if tool := quality.MissingTool(r); tool != "" {
+				why = "ferramenta ausente: " + tool + "; dependências não instaladas"
+			} else {
+				why = quality.UnreachableBefore(parsed)
+			}
 			if why == "" && st.change != ChangeBug {
 				why = brokenSuite(r.Output)
 			}
@@ -204,7 +209,7 @@ func (o *Orchestrator) stopForEnvironment(st *storyState, b *Baseline) {
 	for _, name := range sortedKeys(b.Unavailable) {
 		parts = append(parts, fmt.Sprintf("%s (%s)", name, b.Unavailable[name]))
 	}
-	o.failStoryStart(st.si, fmt.Errorf("%w antes de %s: %s. Suba o banco ou o serviço, ou recrie o banco de teste, e retome; nenhum agente da US foi chamado",
+	o.failStoryStart(st.si, fmt.Errorf("%w antes de %s: %s. Suba o banco ou o serviço, recrie o banco de teste ou instale as dependências do projeto, e retome; nenhum agente da US foi chamado",
 		ErrEnvironmentDown, st.sc.Story.Title, strings.Join(parts, "; ")))
 }
 

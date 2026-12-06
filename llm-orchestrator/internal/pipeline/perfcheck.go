@@ -239,7 +239,7 @@ func (o *Orchestrator) snapshotDir(ctx context.Context, ss *session, commit stri
 		os.RemoveAll(tmp)
 	}
 	work := filepath.Join(dir, prefix)
-	linkDependencies(ss.repo, work, ss.git.Nested())
+	o.prepareWorktree(ctx, ss, work)
 	return work, cleanup, nil
 }
 

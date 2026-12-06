@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -299,7 +300,7 @@ type resumePoint struct {
 // runWaves develops the stories wave by wave; stories already finished (by an
 // earlier attempt) are kept.
 func (o *Orchestrator) runWaves(ctx context.Context, ss *session, opts StartOptions, waves [][]int, resume *resumePoint) bool {
-	if si := o.firstUnfinished(waves); si >= 0 && !o.setupEnvironment(ctx, ss, si) {
+	if si := o.firstUnfinished(waves); si >= 0 && (!o.setupEnvironment(ctx, ss, si) || !o.preflightDeps(ctx, ss, si)) {
 		return false
 	}
 	for _, wave := range waves {
@@ -560,7 +561,7 @@ func (o *Orchestrator) isolateLane(ctx context.Context, ss *session, lane *story
 		return fmt.Errorf("worktree de %s: %w", storyLabel(setup.story), err)
 	}
 	work := filepath.Join(setup.dir, setup.prefix)
-	linkDependencies(ss.repo, work, ss.git.Nested())
+	o.prepareWorktree(ctx, ss, work)
 	lane.dir, lane.ss = setup.dir, ss.inWorktree(work)
 	o.updateStory(setup.si, func(r *StoryRun) { r.Branch = branch })
 	o.logf(LevelInfo, "Branch %s em worktree própria para %s.", branch, setup.story.Title)
@@ -580,7 +581,7 @@ func (o *Orchestrator) storyBranch(si int) string {
 func (o *Orchestrator) closeLane(ctx context.Context, ss *session, l *storyLane) bool {
 	ctx = context.WithoutCancel(ctx)
 	msg := fmt.Sprintf("faztudo(%s): salva trabalho interrompido", storyLabel(l.st.sc.Story))
-	if _, err := l.ss.git.CommitAll(ctx, msg, dependencyPaths(l.ss.git.Nested())...); err != nil {
+	if _, err := l.ss.git.CommitAll(ctx, msg, dependencyPaths(l.ss.repo, l.ss.git.Nested())...); err != nil {
 		o.logf(LevelWarn, "Não foi possível salvar o trabalho pendente de %s (%v); a worktree %s foi mantida para recuperação manual.",
 			l.st.sc.Story.Title, err, l.dir)
 		return false
@@ -592,6 +593,7 @@ func (o *Orchestrator) closeLane(ctx context.Context, ss *session, l *storyLane)
 // inWorktree is the session of a story developed in the worktree work.
 func (ss *session) inWorktree(work string) *session {
 	c := *ss
+	c.depsFrom = cmp.Or(ss.depsFrom, ss.repo)
 	c.repo = work
 	c.git = vcs.At(work)
 	c.guard = quality.NewGuard(work, ss.patterns)

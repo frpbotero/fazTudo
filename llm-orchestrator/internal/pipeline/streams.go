@@ -413,7 +413,7 @@ func (o *Orchestrator) addWorktrees(ctx context.Context, ss *session, jobs []str
 		jobs[i].req.WorkDir = jobs[i].work
 		// The prompt names the directory the agent works in, never the repository.
 		jobs[i].req.Prompt = strings.Replace(jobs[i].req.Prompt, "`"+ss.repo+"`", "`"+jobs[i].work+"`", 1)
-		linkDependencies(ss.repo, jobs[i].work, ss.git.Nested())
+		o.prepareWorktree(ctx, ss, jobs[i].work)
 	}
 	return cleanup, nil
 }
@@ -462,7 +462,7 @@ func (o *Orchestrator) executeWave(ctx context.Context, jobs []streamJob) bool {
 func (o *Orchestrator) mergeStream(ctx context.Context, ss *session, st *storyState, job streamJob, prefix string) bool {
 	msg := fmt.Sprintf("faztudo(%s): frente %s", storyLabel(st.sc.Story), job.stream.Title)
 	work := vcs.At(job.work)
-	commit, err := work.CommitAll(ctx, msg, dependencyPaths(work.Nested())...)
+	commit, err := work.CommitAll(ctx, msg, dependencyPaths(job.work, work.Nested())...)
 	if err != nil {
 		o.logf(LevelWarn, "Commit da frente \"%s\" falhou (%v); refazendo no repositório da US.", job.stream.Title, err)
 		return o.redoStream(ctx, ss, st, job, "")
