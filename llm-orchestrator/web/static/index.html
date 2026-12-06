@@ -86,6 +86,7 @@
       <div class="topbar-run" id="topRun" hidden>
         <span class="pill" id="runBadge" data-tone="neutral">Ocioso</span>
         <span class="num" id="topElapsed"></span>
+        <span class="num" id="topTokens"></span>
       </div>
     </header>
 
@@ -115,6 +116,7 @@
         <div class="progress" role="progressbar" aria-labelledby="runTitle" aria-valuemin="0" id="progress" hidden>
           <div class="progress-bar" id="progressBar"></div>
         </div>
+        <details class="usage-board" id="usageBoard" open hidden></details>
 
         <div class="wave-tabs" id="waveTabs" role="tablist" aria-label="Ondas de desenvolvimento" hidden></div>
         <div class="wave-head" id="waveHead" hidden></div>
@@ -537,6 +539,7 @@
         </select>
         <p class="note" id="qFlowNote"></p>
       </div>
+      <label class="check"><input type="checkbox" id="qFastPath"> Via rápida: US trivial de risco baixo, que o Passo 0 espera resolver em até 3 arquivos, pula especificação e arquiteto e tem uma revisão só (desfeita se o diff crescer)</label>
       <fieldset class="field" id="qStages" hidden>
         <legend>Etapas ativas</legend>
         <label class="check"><input type="checkbox" data-stage="context"> Passo 0: o que já existe</label>

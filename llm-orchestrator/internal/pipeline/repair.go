@@ -38,7 +38,12 @@ const (
 	causeInherited  = "inherited"
 	causeInfra      = "infra"
 	causeUnverified = "unverified"
+	// causeHuman is a cause the gate said no agent can settle.
+	causeHuman = "human"
 )
+
+// humanReason is recorded on a cause left to a person.
+const humanReason = "O portão indicou que nenhum agente resolve editando o código (comando fora dos do projeto, credencial, serviço externo ou decisão de negócio)."
 
 // Cause is one problem of a story followed across fix rounds, identified by
 // its fingerprint, so a failure that returns is recognised instead of treated
@@ -165,6 +170,9 @@ func (o *Orchestrator) classify(st *storyState, is Issue, changed []string) (sta
 	if is.Infra {
 		return causeInfra, cmp.Or(is.InfraReason, "Comando excedeu o tempo limite; não indica erro no código.")
 	}
+	if is.Human {
+		return causeHuman, humanReason
+	}
 	known := o.causes(st.si)
 	fingerprints := issueCauses(is)
 	if slices.ContainsFunc(fingerprints, func(f string) bool { return known[f].Status == causeBlocked }) {
@@ -269,6 +277,7 @@ func (o *Orchestrator) settleNote(st *storyState, issues []Issue) string {
 	for _, kind := range []struct{ status, label string }{
 		{causeInfra, "de infraestrutura (tempo limite ou ambiente indisponível)"},
 		{causeInherited, "herdada(s) de US anterior"},
+		{causeHuman, "para revisão humana"},
 		{causeBlocked, "bloqueada(s)"},
 		{causePending, "que persistiu(ram) após as tentativas"},
 	} {

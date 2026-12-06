@@ -34,6 +34,7 @@ func (o *Orchestrator) markRunning(ref stepRef, started time.Time) {
 	o.updateStep(ref, func(s *Step) {
 		s.Status = StepRunning
 		s.StartedAt = &started
+		s.Activity = nil
 	})
 }
 
@@ -41,7 +42,7 @@ func (o *Orchestrator) markRunning(ref stepRef, started time.Time) {
 // run out or ctx is canceled.
 func (o *Orchestrator) executeRetrying(ctx context.Context, ref stepRef, req provider.Request) (*provider.Response, error) {
 	req = o.limited(req)
-	prompt := req.Prompt
+	prompt, resumePrompt := req.Prompt, req.ResumePrompt
 	for attempt := 1; ; attempt++ {
 		resp, err := o.callAgent(ctx, ref, req, attempt)
 		if errors.Is(err, provider.ErrTurnLimit) {
@@ -63,6 +64,9 @@ func (o *Orchestrator) executeRetrying(ctx context.Context, ref stepRef, req pro
 		case <-time.After(wait):
 		}
 		req.Prompt = prompt + resumeNote
+		if resumePrompt != "" {
+			req.ResumePrompt = resumePrompt + resumeNote
+		}
 	}
 }
 
@@ -74,7 +78,11 @@ func (o *Orchestrator) recordDone(ref stepRef, resp *provider.Response, elapsed 
 		s.Effort = resp.Effort
 		s.Output = resp.Output
 		s.DurationMS = elapsed.Milliseconds()
+		// The output replaces the live activity; a failed step keeps it,
+		// to show what the agent was doing when it failed.
+		s.Activity = nil
 	})
+	o.saveArtifact(ref, resp.Output)
 	resp.Duration = elapsed
 }
 

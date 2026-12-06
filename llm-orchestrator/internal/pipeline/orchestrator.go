@@ -82,6 +82,9 @@ type Orchestrator struct {
 	// staleBranches are the branches of stories that start over, to remove
 	// when empty once the resumed run has its repository.
 	staleBranches []string
+	// checkout tells the next retryExecute to check out the story's branch
+	// first: a revalidation of a story that had finished.
+	checkout bool
 	// baselines caches the baselines by commit and commands, so the stories
 	// of a wave starting from the same commit share one.
 	baselines  sync.Map
@@ -94,6 +97,8 @@ type Orchestrator struct {
 	scmFor func(ctx context.Context, dir string) (scm.Provider, error)
 	// agentSlots bound the run's agent calls at once.
 	agentSlots *fairSlots
+	// activity spaces the UI updates of agents' live actions.
+	activity activityThrottle
 	// lanes are the stories running side by side: a failure of one of them
 	// stops that story, not the run, unless it is global.
 	lanes    map[int]bool
@@ -237,6 +242,8 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 		return err
 	}
 	manifest := o.buildManifest(context.Background(), opts)
+	// Outside the lock: reading the token log can take a moment.
+	prior := o.priorUsage(o.ws.Path(), opts.DryRun)
 	o.mu.Lock()
 	if o.busyLocked() {
 		o.mu.Unlock()
@@ -264,6 +271,11 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 	runs := make([]StoryRun, len(opts.Stories))
 	for i, st := range opts.Stories {
 		runs[i] = StoryRun{ID: st.ID, Title: st.Title, Status: StepPending, Steps: o.freshSteps()}
+		if p, ok := prior[st.ID]; ok && st.ID != "" {
+			usage := p.usage
+			runs[i].UsageAll, runs[i].Runs = &usage, len(p.runs)
+		}
+		runs[i].Runs++
 	}
 	o.run = Run{
 		Running:    true,
@@ -284,7 +296,9 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 	o.last = opts
 	o.isJournalOwner = true
 	done := o.done
+	artifacts := o.artifactRootLocked()
 	o.mu.Unlock()
+	clearArtifacts(artifacts)
 
 	mode := "execução real"
 	if opts.DryRun {
@@ -367,6 +381,24 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 		return err
 	}
 
+	o.restartStoryLocked(story, stageAt, unlock, false, func(previous StoryRun) {
+		for _, inv := range invs {
+			o.logf(LevelWarn, "Retomada: %s; refazendo a partir de %s.", inv.Reason, o.stages[inv.From].Title)
+		}
+		if stageAt < requested {
+			o.logf(LevelInfo, "Resultados salvos antes de %s continuam valendo; os seguintes são refeitos.", o.stages[stageAt].Title)
+		}
+		o.logf(LevelInfo, "Refazendo %q a partir de %s.", previous.Title, o.stages[stageAt].Title)
+	})
+	return nil
+}
+
+// restartStoryLocked continues story from stage stageAt: the stages before
+// it are kept, the ones from it on are rebuilt, and the stories not finished
+// (or skipped for a dependency) go back to pending. checkout switches the
+// repositories to the story's branch first. Caller holds o.mu and the
+// repository lock, whose unlock runs when the run ends; o.mu is released.
+func (o *Orchestrator) restartStoryLocked(story, stageAt int, unlock func(), checkout bool, announce func(previous StoryRun)) {
 	// Keep stable artifacts before the retry point and rebuild the rest of the
 	// observable plan. This also removes stale dynamic correction rounds.
 	previous := o.run.Stories[story]
@@ -410,6 +442,7 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 	o.run.Validation = ""
 	o.run.FinishedAt = nil
 	o.run.Current = story
+	o.checkout = checkout
 	o.isJournalOwner = true
 	ctx, cancel := context.WithCancel(context.Background())
 	o.cancel = cancel
@@ -420,13 +453,7 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 	o.mu.Unlock()
 	o.notify()
 	o.logCustomPrompts(customized)
-	for _, inv := range invs {
-		o.logf(LevelWarn, "Retomada: %s; refazendo a partir de %s.", inv.Reason, o.stages[inv.From].Title)
-	}
-	if stageAt < requested {
-		o.logf(LevelInfo, "Resultados salvos antes de %s continuam valendo; os seguintes são refeitos.", o.stages[stageAt].Title)
-	}
-	o.logf(LevelInfo, "Refazendo %q a partir de %s.", previous.Title, o.stages[stageAt].Title)
+	announce(previous)
 
 	go func() {
 		defer close(done)
@@ -436,7 +463,6 @@ func (o *Orchestrator) RetryFailed(story int, stepID string) error {
 		o.sweepRun(o.ws.Path(), opts.DryRun)
 		o.retryExecute(ctx, opts, story, stageAt, started)
 	}()
-	return nil
 }
 
 // isResumableLocked reports whether the last run stopped before the end:
@@ -520,7 +546,10 @@ type session struct {
 	// instructions are the repository's agent instruction files.
 	instructions string
 	// bases are the branches the run started from; waves merge into them.
-	bases map[string]string
+	// Once a review stack opens they are the stack's branches, and realBases
+	// keeps the ones the run started from.
+	bases     map[string]string
+	realBases map[string]string
 }
 
 func (ss *session) rules() rules {
@@ -539,7 +568,9 @@ type storyState struct {
 	// verifiedKey is what the approved repository held (content and commands).
 	verifiedKey string
 	blocked     string // Passo 0 reason when the story cannot be developed yet
-	pending     int    // issues a gate could not get fixed within its rounds
+	// fast runs the story on the fast path (fastpath.go).
+	fast    bool
+	pending int // issues a gate could not get fixed within its rounds
 	// inconclusive counts gates that never produced a valid verdict.
 	inconclusive int
 	// risk is what the policy's risk rules found so far; it only grows.
@@ -594,9 +625,10 @@ func (o *Orchestrator) execute(ctx context.Context, repo string, opts StartOptio
 	}
 
 	waves, ok := o.analyzeSequence(ctx, ss, opts)
-	if !ok || !o.runWaves(ctx, ss, opts, waves, nil) {
+	if !ok || !o.decisionRound(ctx, ss, opts) || !o.runWaves(ctx, ss, opts, waves, nil) {
 		return
 	}
+	o.leaveStack(ctx, ss)
 	o.finishSucceeded("Pipeline concluído. Todos os agentes entregaram seus artefatos.")
 }
 
@@ -649,7 +681,19 @@ func (o *Orchestrator) closeStory(ss *session, st *storyState, total int) {
 		if slices.ContainsFunc(r.Acceptance, func(a ScenarioResult) bool { return a.Status == ScenarioInvalidated }) {
 			r.Validation = worseValidation(r.Validation, ValidationInconclusive)
 		}
-		if (missingNote != "" || r.Validation == ValidationInconclusive) && r.Status == StepDone {
+		if ss.policy.StackReservations() && missingNote == "" && reservedOnly(r.Steps) &&
+			(r.Validation == ValidationFailed || r.Validation == ValidationInconclusive) {
+			// Commands, migrations and required stages all passed: what is
+			// left is a review's, for a person to settle.
+			r.Validation = ValidationReserved
+		}
+		if ss.policy.StackReservations() && r.Validation == ValidationPassed &&
+			slices.ContainsFunc(r.Answers, func(d PendingDecision) bool { return d.Assumed }) {
+			// A product decision Passo 0 made on its own does not enter the
+			// base before a person sees it.
+			r.Validation = ValidationReserved
+		}
+		if (missingNote != "" || r.Validation == ValidationInconclusive || r.Validation == ValidationReserved) && r.Status == StepDone {
 			r.Status = StepWarning
 		}
 	})
@@ -717,11 +761,24 @@ func (o *Orchestrator) retryExecute(ctx context.Context, opts StartOptions, stor
 		waves = sequentialWaves(len(opts.Stories))
 	}
 	from := slices.IndexFunc(waves, func(w []int) bool { return slices.Contains(w, story) })
-	resume := &resumePoint{si: story, stageAt: stageAt, started: started}
+	o.mu.Lock()
+	checkout := o.checkout
+	o.checkout = false
+	o.mu.Unlock()
+	resume := &resumePoint{si: story, stageAt: stageAt, started: started, checkout: checkout}
 	if stageAt < 0 {
 		resume = nil // the story starts over, on a new branch
 	}
+	// A story continuing where it failed is on its own branch already.
+	if !o.resumeStack(ctx, ss, resume != nil && !checkout) {
+		return
+	}
 	if !o.runWaves(ctx, ss, opts, waves[max(from, 0):], resume) {
+		return
+	}
+	o.leaveStack(ctx, ss)
+	if checkout {
+		o.finishSucceeded("Pipeline concluído após revalidar a US sobre o código já feito.")
 		return
 	}
 	o.finishSucceeded(retryFinish(stageAt))
@@ -959,6 +1016,14 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 			return false
 		}
 	}
+	if startAt > 0 {
+		// A resumed story keeps the path Passo 0 put it on.
+		st.fast = o.storyRun(st.si).FastPath
+	} else {
+		// A story starting over must not resume a conversation about code
+		// that is no longer there.
+		o.updateStory(st.si, func(r *StoryRun) { r.Session, r.SessionSeen = nil, nil })
+	}
 	o.planAudit(ss, st)
 	o.assessStoryRisk(ss, st, nil)
 	o.annotateNeeds(ss, st)
@@ -970,7 +1035,9 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 		st.stageAt = stageIndex
 		if stage.Gate || stage.Verifier {
 			// The real diff may raise the risk set from the story's text.
-			o.assessStoryRisk(ss, st, o.changedFiles(ss, st.started))
+			changed := o.changedFiles(ss, st.started)
+			o.assessStoryRisk(ss, st, changed)
+			o.checkFastPath(ss, st, changed)
 			if !o.runLateSpecialties(ctx, ss, st) {
 				return false
 			}
@@ -983,6 +1050,9 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 		}
 		if st.reused && !stage.Verifier {
 			continue // skipped when Passo 0 found the story done
+		}
+		if st.fast && !fastKeeps(stage, st.plan) && !st.requiredByRisk(stage.ID) {
+			continue // marked as omitted when the fast path was taken
 		}
 		ref := stepRef{st.si, stage.ID}
 		if waves := st.plan.parallelWaves(); stage.Implementer && waves != nil && !ss.policy.Sequential {
@@ -1019,20 +1089,28 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 		var ok bool
 		lenses := activeLenses(stage.Lenses, st.plan)
 		switch {
-		case len(lenses) > 1 && ss.policy.ParallelLenses:
+		case len(lenses) > 1 && ss.policy.ParallelLenses && !st.fast:
 			resp, ok = o.runLenses(ctx, ss, st, stage, lenses, ref)
 		case stage.Implementer && ss.policy.Candidates > 1 && canIsolate(ss):
 			resp, ok = o.runCandidates(ctx, ss, st, stage, ref)
 		default:
-			resp, ok = o.runStage(ctx, ref, provider.Request{
+			sc := o.stageContext(ss, st, stage)
+			req := provider.Request{
 				Role:     stage.Role,
 				System:   stage.System,
-				Prompt:   buildPrompt(stage, o.stageContext(ss, st, stage), ss.report, o.stepsBefore(ref)),
+				Prompt:   buildPrompt(stage, sc, ss.report, o.stepsBefore(ref)),
 				Tier:     stage.Tier,
 				WorkDir:  ss.repo,
 				ReadOnly: stage.ReadOnly,
 				Prefer:   reviewProvider(ss, stage),
-			})
+			}
+			if chainStage(stage) {
+				o.withSession(ss, st, &req, buildResumePrompt(stage, sc, o.stepsBefore(ref), o.sessionSeen(st.si)))
+			}
+			resp, ok = o.runStage(ctx, ref, req)
+			if ok && req.KeepSession {
+				o.keepSession(st, ref.id, resp)
+			}
 		}
 		if !ok || !o.afterAgent(ctx, ss, st, ref) {
 			return false
@@ -1041,7 +1119,7 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 
 		switch {
 		case stage.Assessor:
-			if o.applyAssessment(st, ref, resp) {
+			if o.applyAssessment(ss, st, ref, resp) {
 				return true
 			}
 		case stage.Specifier:

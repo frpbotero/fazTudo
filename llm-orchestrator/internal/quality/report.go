@@ -19,7 +19,7 @@ import (
 // ReportSpec tells how to read a command's per-test results: the report
 // format and, for formats written to a file, where the file is.
 type ReportSpec struct {
-	Format string `json:"format"` // ReportGoJSON, ReportJUnit or ReportPlaywright
+	Format string `json:"format"` // ReportGoJSON, ReportJUnit, ReportPlaywright or ReportJest
 	// Path is relative to the repository root. Go test JSON may leave it
 	// empty: the command's own output is the report.
 	Path string `json:"path,omitempty"`
@@ -30,10 +30,13 @@ const (
 	ReportGoJSON     = "go-json"
 	ReportJUnit      = "junit"
 	ReportPlaywright = "playwright-json"
+	// ReportJest is what Jest writes with --json --outputFile, with no
+	// reporter package to install.
+	ReportJest = "jest-json"
 )
 
 // ReportFormats are the formats with a parser.
-var ReportFormats = []string{ReportGoJSON, ReportJUnit, ReportPlaywright}
+var ReportFormats = []string{ReportGoJSON, ReportJUnit, ReportPlaywright, ReportJest}
 
 // Case is one test case as a report recorded it.
 type Case struct {
@@ -171,6 +174,8 @@ func ParseReport(format string, data []byte) ([]Case, error) {
 		cases, err = parseJUnit(data)
 	case ReportPlaywright:
 		cases, err = parsePlaywright(data)
+	case ReportJest:
+		cases, err = parseJest(data)
 	default:
 		return nil, fmt.Errorf("formato %q desconhecido", format)
 	}
@@ -387,3 +392,56 @@ func (c *capBuffer) Write(p []byte) (int, error) {
 }
 
 var _ io.Writer = (*capBuffer)(nil)
+
+// jestReport is the part of Jest's --json output that names each case.
+type jestReport struct {
+	TestResults []jestFile `json:"testResults"`
+}
+
+type jestFile struct {
+	Name       string          `json:"name"` // the test file's path
+	Status     string          `json:"status"`
+	Message    string          `json:"message"`
+	Assertions []jestAssertion `json:"assertionResults"`
+}
+
+type jestAssertion struct {
+	AncestorTitles []string `json:"ancestorTitles"`
+	Title          string   `json:"title"`
+	Status         string   `json:"status"` // passed, failed, pending, todo, skipped, disabled
+	Duration       *float64 `json:"duration"`
+}
+
+// parseJest names each case by its describe blocks and title, as Jest
+// prints it. A file that failed before running any case ("Test suite failed
+// to run") becomes one failed case, so it is not lost.
+func parseJest(data []byte) ([]Case, error) {
+	var r jestReport
+	if err := json.Unmarshal(data, &r); err != nil {
+		return nil, fmt.Errorf("JSON do Jest ilegível: %w", err)
+	}
+	var cases []Case
+	for _, f := range r.TestResults {
+		if len(f.Assertions) == 0 && f.Status == "failed" {
+			cases = append(cases, Case{Name: "Test suite failed to run", Suite: f.Name, File: f.Name, Status: CaseFailed})
+			continue
+		}
+		for _, a := range f.Assertions {
+			c := Case{Name: strings.Join(append(slices.Clone(a.AncestorTitles), a.Title), " › "), File: f.Name, Status: CaseSkipped}
+			if len(a.AncestorTitles) > 0 {
+				c.Suite = a.AncestorTitles[0]
+			}
+			switch a.Status {
+			case "passed":
+				c.Status = CasePassed
+			case "failed":
+				c.Status = CaseFailed
+			}
+			if a.Duration != nil {
+				c.DurationMS = int64(*a.Duration)
+			}
+			cases = append(cases, c)
+		}
+	}
+	return cases, nil
+}

@@ -6,6 +6,7 @@ import (
 
 	"llm-orchestrator/internal/provider"
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/stories"
 )
 
 func TestGatesSeeTheChangedFilesAndArtifactsFitTheBudget(t *testing.T) {
@@ -79,5 +80,49 @@ func TestSameContentKeepsTheApproval(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Errorf("the commands ran %d time(s) for one content", calls)
+	}
+}
+
+// The document's closing assumptions reach every stage: a premise at the
+// end of a long shared context ("dados históricos não são excluídos")
+// answers what Passo 0 would otherwise ask the user.
+func TestDocumentAssumptionsReachTheStages(t *testing.T) {
+	preamble := strings.Repeat("Planejamento: US-101 antes de US-102.\n", 60) + "- Dados históricos: não excluir dados existentes."
+	if len(preamble) <= 2_000 || len(preamble) > maxPreambleBytes {
+		t.Fatalf("fixture of %d bytes must sit between the old and the new cap", len(preamble))
+	}
+	var b strings.Builder
+	writeContext(&b, storyContext{Preamble: preamble, Story: stories.Story{ID: "US-101", Title: "US-101", Content: "x"}}, nil)
+	if !strings.Contains(b.String(), "Dados históricos: não excluir dados existentes.") || strings.Contains(b.String(), truncationMark) {
+		t.Errorf("the closing assumption was cut:\n%s", b.String()[len(b.String())-300:])
+	}
+}
+
+// A command's cache is newer than the story's start, but git ignores it: the
+// reviewer must not be shown it as a change of the story.
+func TestReviewerIsNotShownFilesGitIgnores(t *testing.T) {
+	exec := &fakeExecutor{}
+	o, repo := newParallelStoryTest(t, exec)
+	o.baseStages = []Stage{
+		{ID: "frontend", Title: "Front", Role: "fe", Implementer: true},
+		{ID: "review", Title: "Review", Role: "rev", Gate: true, ReadOnly: true},
+	}
+	o.stages = o.baseStages
+	writeFile(t, repo, ".gitignore", ".angular/\n")
+	initRepo(t, repo)
+	exec.onCall = func(req provider.Request) {
+		if req.Role == "fe" {
+			writeFile(t, repo, "src/cart.js", "export const total = 1\n")
+			writeFile(t, repo, ".angular/cache/manifest.json", "{}\n")
+		}
+	}
+	_ = o.Start(StartOptions{Stories: threeStories[:1], Source: "Markdown"})
+	waitDone(t, o)
+	prompt := lastPromptOf(exec, "rev")
+	if !strings.Contains(prompt, "`src/cart.js`") {
+		t.Fatalf("the reviewer was not pointed at the change:\n%s", prompt)
+	}
+	if strings.Contains(prompt, ".angular/cache/manifest.json") {
+		t.Errorf("an ignored cache file was shown as a change:\n%s", prompt)
 	}
 }

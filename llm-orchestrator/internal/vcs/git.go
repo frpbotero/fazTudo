@@ -4,6 +4,7 @@ package vcs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -233,6 +234,30 @@ func (r *Repo) CreateBranch(ctx context.Context, name string) error {
 	}
 	_, err := r.SyncNested(ctx)
 	return err
+}
+
+// CreateBranchesAt creates branch name at each repository's base branch,
+// without checking it out: bases maps "." and nested paths to branches. A
+// repository that already has the branch keeps it.
+func (r *Repo) CreateBranchesAt(ctx context.Context, name string, bases map[string]string) error {
+	paths := make([]string, 0, len(bases))
+	for p := range bases {
+		paths = append(paths, p)
+	}
+	slices.Sort(paths)
+	for _, p := range paths {
+		repo := r
+		if p != "." {
+			repo = r.sub(p)
+		}
+		if _, err := repo.git(ctx, "rev-parse", "-q", "--verify", "refs/heads/"+name); err == nil {
+			continue
+		}
+		if _, err := repo.git(ctx, "branch", name, bases[p]); err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+	}
+	return nil
 }
 
 // DeleteEmptyBranch removes one of FazTudo's branches from the directory's
@@ -923,6 +948,75 @@ func (r *Repo) RestoreFiles(ctx context.Context, paths []string) error {
 // repositories, relative to the directory.
 func (r *Repo) ChangedPaths(ctx context.Context) ([]string, error) {
 	return r.changed(ctx, func(string) bool { return true })
+}
+
+// IgnoredPaths lists which of paths, relative to the directory, git ignores
+// in the repository that owns each one: generated files such as caches and
+// build output, which are no one's change.
+func (r *Repo) IgnoredPaths(ctx context.Context, paths []string) ([]string, error) {
+	type group struct {
+		repo  *Repo
+		local []string
+		orig  map[string]string
+	}
+	groups := map[string]*group{}
+	var order []string
+	for _, p := range paths {
+		owner, local, err := r.owner(p)
+		if err != nil {
+			continue
+		}
+		g := groups[owner.dir]
+		if g == nil {
+			g = &group{repo: owner, orig: map[string]string{}}
+			groups[owner.dir] = g
+			order = append(order, owner.dir)
+		}
+		g.local = append(g.local, local)
+		g.orig[local] = p
+	}
+	var out []string
+	for _, dir := range order {
+		g := groups[dir]
+		ignored, err := g.repo.checkIgnore(ctx, g.local)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range ignored {
+			out = append(out, g.orig[l])
+		}
+	}
+	return out, nil
+}
+
+// checkIgnore runs git check-ignore on paths; exit status 1 means none is
+// ignored.
+func (r *Repo) checkIgnore(ctx context.Context, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "check-ignore", "-z", "--stdin")
+	cmd.Dir = r.dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("git check-ignore: %s", cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
+	}
+	var out []string
+	for _, p := range strings.Split(stdout.String(), "\x00") {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // DeletedPaths lists the tracked files missing from the working tree, in the

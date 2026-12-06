@@ -34,3 +34,32 @@ func TestExecRunnerPipesPromptAndExplainsExternalKill(t *testing.T) {
 		t.Errorf("err = %v, want external-signal note", err)
 	}
 }
+
+func TestExecRunnerStreamsEventsWhileRunning(t *testing.T) {
+	// The first event must arrive while the process is still sleeping.
+	script := `echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"a.go"}}]}}'; sleep 1; echo '{"type":"result","result":"ok"}'`
+	cli := CLI{Binary: "sh", Args: func(Invocation) []string { return []string{"-c", script} },
+		Parse: parseClaude, Stream: claudeStream}
+	got := make(chan time.Duration, 1)
+	start := time.Now()
+	inv := Invocation{CLI: cli, WorkDir: t.TempDir(), OnEvent: func(e Event) {
+		if e.Target == "a.go" {
+			got <- time.Since(start)
+		}
+	}}
+	out, err := ExecRunner{}.Run(context.Background(), inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case d := <-got:
+		if d > 800*time.Millisecond {
+			t.Errorf("event arrived after %s, want before the process ended", d)
+		}
+	default:
+		t.Fatal("no event")
+	}
+	if p, ok := parseClaude(out); !ok || p.Text != "ok" {
+		t.Errorf("out = %q", out)
+	}
+}

@@ -325,3 +325,30 @@ func TestTestIDsListCriterionIDsOfTestFiles(t *testing.T) {
 		t.Errorf("TestIDs = %v, want %v", got, want)
 	}
 }
+
+// A test is named by its title; an ID-shaped value in its body (a report
+// number the test writes) names no test.
+func TestTestNameIDsReadOnlyTheTitles(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "api/test/us101.e2e-spec.ts", `describe('US-101 (e2e)', () => {
+  it('E2E-US101-04 US101-API-11: grava a referência da O.S. MAG', async () => {
+    const os = await criarOs(app, tecnico, { osMagNumero: 'MAG-2026-01' });
+    expect(os.osMagNumero).toBe("MAG-2026-02");
+  });
+  test.each(['EXECUTADA', 'FATURADA'])('US101-API-16: OS legada %s é somente leitura', async () => {});
+  it.only("UT-WEB-03 rota", () => {});
+  test(`+"`"+`US101-E2E-01: GET /api/dashboard retorna 404`+"`"+`, () => {});
+});`)
+	write(t, root, "src/Relatorio.java", `@DisplayName("IT-REL-01 gera o PDF") void gera() { var n = "MAG-2026-03"; }`)
+	write(t, root, "src/relatorio_test.java", `@DisplayName("IT-REL-02 duas páginas") void paginas() {}`)
+	write(t, root, "src/notatest.ts", `it('UT-FORA-01 não é arquivo de teste', () => {})`)
+
+	got := TestNameIDs(root)
+	want := []string{"E2E-US101-04", "IT-REL-02", "US101-API-11", "US101-API-16", "US101-E2E-01", "UT-WEB-03"}
+	if !slices.Equal(got, want) {
+		t.Errorf("TestNameIDs = %v, want %v", got, want)
+	}
+	if all := TestIDs(root); !slices.Contains(all, "MAG-2026-01") {
+		t.Errorf("TestIDs still sees every ID in test files, for the baseline: %v", all)
+	}
+}

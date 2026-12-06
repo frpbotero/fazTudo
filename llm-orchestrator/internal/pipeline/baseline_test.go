@@ -249,6 +249,43 @@ func TestEnvironmentDownAtTheBaselineStopsBeforeAnyAgent(t *testing.T) {
 	}
 }
 
+// staleSchema is what the mag e2e suites printed on main while the test
+// database still had the migrations of a branch kept out of the base.
+const staleSchema = "FAIL test/clients.e2e-spec.ts\n  ● Clientes › POST /api/clients\n\n    QueryFailedError: column \"valor_total\" does not exist\n\n" +
+	"Test Suites: 12 failed, 1 passed, 13 total\nTests:       377 failed, 6 passed, 383 total\nTime:        3.824 s\n"
+
+// A suite that fails almost whole before any change cannot judge a story:
+// the run stops at the baseline and says the test database may not match
+// the code. A bug fix goes on, since fixing the suite may be its purpose.
+func TestSuiteThatFailsAlmostWholeAtTheBaselineStops(t *testing.T) {
+	o, exec := newBaselineTest(t, func(int) quality.Result {
+		return quality.Result{ExitCode: 1, Output: staleSchema}
+	})
+	_ = o.Start(realStory("Carrinho"))
+	run := waitDone(t, o)
+	st := run.Stories[0]
+	if run.Result != ResultFailed || exec.count("fe") != 0 {
+		t.Fatalf("result %s, implementer ran %d time(s)", run.Result, exec.count("fe"))
+	}
+	if why := st.Baseline.Unavailable["unit"]; !strings.Contains(why, "377 de 383 casos falharam") || !strings.Contains(why, "migrations") {
+		t.Errorf("unavailable = %q", why)
+	}
+	if e := st.Steps[0].Error; !strings.Contains(e, "recrie o banco de teste") {
+		t.Errorf("first step error = %q", e)
+	}
+
+	bug, bugExec := newBaselineTest(t, func(int) quality.Result {
+		return quality.Result{ExitCode: 1, Output: staleSchema}
+	})
+	opts := realStory("Carrinho")
+	opts.Stories[0].Content = "Corrigir a suíte de testes que falha inteira"
+	_ = bug.Start(opts)
+	run = waitDone(t, bug)
+	if run.Stories[0].Change != ChangeBug || len(run.Stories[0].Baseline.Unavailable) != 0 || bugExec.count("fe") == 0 {
+		t.Errorf("a bug fix must go on: change %q, unavailable %v, implementer %d", run.Stories[0].Change, run.Stories[0].Baseline.Unavailable, bugExec.count("fe"))
+	}
+}
+
 func TestBaselineTakenWithTheEnvironmentDownRunsAgain(t *testing.T) {
 	calls := 0
 	exec := &fakeExecutor{}

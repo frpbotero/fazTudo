@@ -16,6 +16,10 @@ const (
 	// ValidationNotEvaluated means nothing was actually checked: simulation,
 	// a story blocked in Passo 0, or gates with no evidence to judge.
 	ValidationNotEvaluated Validation = "not_evaluated"
+	// ValidationReserved means every executable gate passed and only reviews
+	// left open issues or lacked evidence: approved with reservations, for a
+	// person to review. It exists only when the policy stacks such stories.
+	ValidationReserved Validation = "reserved"
 )
 
 // validationRank orders the outcomes from best to worst, so aggregating
@@ -23,8 +27,9 @@ const (
 var validationRank = map[Validation]int{
 	ValidationPassed:       0,
 	ValidationNotEvaluated: 1,
-	ValidationInconclusive: 2,
-	ValidationFailed:       3,
+	ValidationReserved:     2,
+	ValidationInconclusive: 3,
+	ValidationFailed:       4,
 }
 
 // worseValidation returns the worse of two outcomes; an empty one counts as
@@ -84,7 +89,28 @@ func (v Validation) Label() string {
 		return "reprovada"
 	case ValidationInconclusive:
 		return "inconclusiva"
+	case ValidationReserved:
+		return "aprovada com ressalvas"
 	default:
 		return "não avaliada"
 	}
+}
+
+// reservedOnly reports whether everything that kept the story from passing
+// is soft: a review's open issues or missing evidence, with every executable
+// gate approved. A story with no executable gate approved proves nothing.
+func reservedOnly(steps []Step) bool {
+	soft, executed := false, false
+	for _, s := range steps {
+		switch s.Validation {
+		case ValidationPassed:
+			executed = executed || s.Executable
+		case ValidationFailed, ValidationInconclusive:
+			if !s.Soft {
+				return false
+			}
+			soft = true
+		}
+	}
+	return soft && executed
 }

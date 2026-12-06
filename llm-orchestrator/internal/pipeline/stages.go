@@ -170,14 +170,19 @@ const assessInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" 
 	"```json\n{\"decision\": \"reuse\" | \"extend\" | \"refactor\" | \"implement\" | \"block\", \"reason\": \"evidência curta\", " +
 	"\"criteria\": [{\"criterion\": \"critério de aceite\", \"status\": \"existente\" | \"parcial\" | \"ausente\" | \"ambiguo\", \"evidence\": \"arquivo:linha ou por que é ambíguo\"}], " +
 	"\"pending_decisions\": [{\"question\": \"decisão de produto que a US não define\", \"options\": [\"alternativa\"], \"impact\": \"o que muda conforme a resposta\"}], " +
-	"\"change_type\": \"bug\" | \"feature\" | \"refactor\" | \"trivial\", \"change_reason\": \"obrigatório para trivial: por que não muda comportamento\"}\n```\n" +
+	"\"change_type\": \"bug\" | \"feature\" | \"refactor\" | \"trivial\", \"change_reason\": \"obrigatório para trivial: por que não muda comportamento\", " +
+	"\"files\": [\"arquivos que a mudança deve tocar\"], \"areas\": [\"backend\" | \"frontend\"]}\n```\n" +
 	"reuse = existe e atende todos os critérios de aceite (US encerrada sem implementar); " +
 	"extend = existe em parte (só o delta); refactor = existe com modelo incompatível; " +
 	"implement = não existe e dependências prontas; block = dependência ausente. " +
-	"Um item em criteria por critério de aceite. pending_decisions só para decisão de negócio que o código e a US não respondem; " +
-	"não invente a resposta nem reescreva a US. reuse e block só com evidência no código (arquivo:linha). " +
-	"change_type: bug = comportamento errado a corrigir; refactor = mesma conduta, outra estrutura; " +
-	"trivial = texto, configuração ou ajuste sem mudança de comportamento; feature = o resto."
+	"Um item em criteria por critério de aceite. pending_decisions só para decisão de negócio que o código, a US e o contexto do documento não respondem " +
+	"e que muda o escopo, os dados ou o que o usuário vê; detalhe com padrão no código ou convenção (rótulo, tamanho de campo, texto, " +
+	"permissão que segue o padrão existente) não é decisão: adote o padrão e siga. Em options, a primeira é a recomendada. " +
+	"Não invente a resposta nem reescreva a US. reuse e block só com evidência no código (arquivo:linha). " +
+	"change_type: bug = comportamento errado a corrigir; refactor = mesma conduta, outra estrutura, sem acrescentar nem remover comportamento " +
+	"(US que remove ou desativa funcionalidade é feature, mesmo com decision refactor); " +
+	"trivial = texto, configuração ou ajuste sem mudança de comportamento; feature = o resto. " +
+	"files: os arquivos que você espera editar (caminho relativo); areas: quem implementa."
 
 const specInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n" +
 	"```json\n{\"tests\": [{\"id\": \"UT-CART-01\", \"description\": \"o que verifica\", \"kind\": \"unit\" | \"integration\" | \"e2e\"}]}\n```\n" +
@@ -189,6 +194,8 @@ const verdictInstructions = "\n\nFim da resposta: bloco ```json obrigatório:\n"
 	"\"category\": \"comportamento\" | \"segurança\" | \"teste\" | \"estrutura\" | \"estilo\", " +
 	"\"description\": \"problema e correção\", \"location\": \"arquivo:linha\"}]}\n```\n" +
 	"changes_requested só para o que bloqueia entrega. Cada issue com o agente que corrige. Sugestão opcional fora de issues. " +
+	"Issue que nenhum agente resolve editando o repositório (exige comando fora dos do projeto, credencial, serviço externo " +
+	"ou decisão de negócio) leva \"human\": true: fica para revisão humana e não volta para correção. " +
 	"estilo (nome, formatação, tamanho sem convenção do projeto) é registrado como recomendação, não bloqueia."
 
 // engineeringRules are the implementers' working rules, adapted from the
@@ -479,7 +486,9 @@ var DefaultStages = []Stage{
 		Acceptor: true,
 		ReadOnly: true,
 		System: "QA funcional. Só leitura: não altera código nem testes. Julga a jornada e as regras de negócio pelos critérios " +
-			"originais da US, não pela descrição da implementação. A evidência executada vem do orquestrador; você a interpreta.",
+			"originais da US, não pela descrição da implementação. A evidência executada vem do orquestrador; você a interpreta. " +
+			"O orquestrador só executa os comandos listados na evidência: não peça outro comando nem que alguém rode testes; " +
+			"o que esses comandos não cobrem vai como observação no relatório, não como issue.",
 		Task: "Para cada critério de aceite e cenário do plano, inclusive negativos e estados de erro e vazio: " +
 			"aceito, recusado ou sem evidência, citando o caso executado que comprova (ID em tests) ou, para inspeção, arquivo:linha. " +
 			"Regra de negócio sem caso que a exercite é sem evidência. Cenário que a implementação não atende é recusado, com a correção.",
@@ -516,6 +525,20 @@ const maxArtifactBytes = 4_000
 // maxChangedListed bounds the changed files a gate's prompt lists.
 const maxChangedListed = 60
 
+// clipStep clips an earlier step's output to the budget; when it is cut and
+// its full text is on disk, the agent is told where to read the rest.
+func (sc storyContext) clipStep(s Step) string {
+	out := strings.TrimSpace(s.Output)
+	if len(out) <= sc.artifactBytes() || sc.ArtifactPath == nil {
+		return clip(out, sc.artifactBytes())
+	}
+	path := sc.ArtifactPath(s.ID)
+	if path == "" {
+		return clip(out, sc.artifactBytes())
+	}
+	return clip(out, sc.artifactBytes()) + fmt.Sprintf(" Íntegra em `%s`: leia só se precisar do restante.", path)
+}
+
 func (sc storyContext) artifactBytes() int {
 	if sc.ArtifactBytes > 0 {
 		return sc.ArtifactBytes
@@ -540,7 +563,9 @@ func writeChanged(b *strings.Builder, files []string) {
 }
 
 // maxPreambleBytes caps how much document context is forwarded to stages.
-const maxPreambleBytes = 2_000
+// The context holds the document's closing planning and assumptions too,
+// which settle decisions every story would otherwise ask about.
+const maxPreambleBytes = 4_000
 
 // buildDiscoveryPrompt gives the discovery agent the deterministic scan as a
 // starting point.
@@ -614,6 +639,9 @@ type storyContext struct {
 	// Answers are the user's answers to the product decisions the story left
 	// open; they come after the story, which stays as written.
 	Answers []PendingDecision
+	// ArtifactPath finds the saved full output of an earlier step, "" when
+	// there is none; a clipped output then points at it.
+	ArtifactPath func(stepID string) string
 }
 
 // Parallel stories share the machine: each gets its own port range so their
@@ -668,7 +696,7 @@ func buildPrompt(stage Stage, sc storyContext, discovery *workspace.Report, prev
 	if previous = stageInputs(stage, previous); len(previous) > 0 {
 		b.WriteString("## Etapas anteriores\n\n")
 		for _, s := range previous {
-			fmt.Fprintf(&b, "### %s (%s)\n\n%s\n\n", s.Title, s.Role, clip(strings.TrimSpace(s.Output), sc.artifactBytes()))
+			fmt.Fprintf(&b, "### %s (%s)\n\n%s\n\n", s.Title, s.Role, sc.clipStep(s))
 		}
 	}
 	writeChanged(&b, sc.Changed)
@@ -730,8 +758,12 @@ func writeContext(b *strings.Builder, sc storyContext, discovery *workspace.Repo
 	b.WriteString(strings.TrimSpace(sc.Story.Content))
 	b.WriteString("\n\n")
 	if len(sc.Answers) > 0 {
-		b.WriteString("## Decisões de produto respondidas pelo usuário\n\nValem junto com a US; não as reabra.\n\n")
+		b.WriteString("## Decisões de produto respondidas\n\nValem junto com a US; não as reabra.\n\n")
 		for _, a := range sc.Answers {
+			if a.Assumed {
+				fmt.Fprintf(b, "- %s → %s (assumida pelo Passo 0; o usuário revisa na entrega)\n", a.Question, a.Answer)
+				continue
+			}
 			fmt.Fprintf(b, "- %s → %s\n", a.Question, a.Answer)
 		}
 		b.WriteString("\n")
@@ -891,7 +923,7 @@ func buildVerifyPrompt(task string, gate Stage, sc storyContext, discovery *work
 	writeIssues(&b, issues)
 	b.WriteString("\n## Correções aplicadas\n\n")
 	for _, f := range fixes {
-		fmt.Fprintf(&b, "### %s\n\n%s\n\n", f.Title, clip(strings.TrimSpace(f.Output), sc.artifactBytes()))
+		fmt.Fprintf(&b, "### %s\n\n%s\n\n", f.Title, sc.clipStep(f))
 	}
 	writeChanged(&b, sc.Changed)
 	b.WriteString(sc.Evidence)

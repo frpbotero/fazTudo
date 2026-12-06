@@ -30,7 +30,7 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 			return 2
 		}
 		verb, rest = rest[0], rest[1:]
-	case "status", "logs", "stop", "resume", "retry", "why", "answer", "reconcile", "review-log":
+	case "status", "logs", "stop", "resume", "retry", "revalidate", "why", "answer", "reconcile", "review-log", "doctor", "decisions":
 	default:
 		fmt.Fprintf(errOut, "comando desconhecido: %s\n", command)
 		return 2
@@ -51,6 +51,7 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 	real := fs.Bool("real", false, "permite chamar o modelo para detectar histórias")
 	delay := fs.Duration("sim-delay", 1400*time.Millisecond, "duração de cada etapa simulada")
 	answers := fs.String("answers", "", "respostas às decisões em aberto, separadas por \" | \"")
+	static := fs.Bool("static", false, "doctor: só lê a configuração, sem executar comandos")
 	minutes := fs.Int("minutes", 0, "minutos de revisão")
 	rework := fs.Int("rework", 0, "minutos de retrabalho")
 	note := fs.String("note", "", "nota do registro")
@@ -121,6 +122,32 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 		if err == nil {
 			return c.waitRun(out, errOut)
 		}
+	case "doctor/":
+		var d pipeline.Diagnosis
+		err = c.request(http.MethodPost, "/api/workspace/diagnose", map[string]any{"run": !*static}, &d)
+		if err == nil {
+			if *jsonOutput {
+				result = d
+			} else {
+				printDiagnosis(out, d)
+			}
+			if !d.Ready() {
+				if result != nil {
+					writeJSON(out, errOut, result)
+				}
+				return 1
+			}
+		}
+	case "revalidate/":
+		if *story < 0 {
+			fmt.Fprintln(errOut, "informe --story")
+			return 2
+		}
+		err = c.request(http.MethodPost, "/api/pipeline/revalidate", map[string]any{"story": *story}, nil)
+		if err == nil {
+			fmt.Fprintln(out, "Revalidando a US sobre o código já feito.")
+			return c.waitRun(out, errOut)
+		}
 	case "why/":
 		var snap server.Snapshot
 		err = c.request(http.MethodGet, "/api/status", nil, &snap)
@@ -135,10 +162,36 @@ func consoleAction(args []string, input io.Reader, out, errOut io.Writer) int {
 				printWhy(out, snap.Run.Stories[*story])
 			}
 		}
+	case "decisions/":
+		var forms []pipeline.DecisionForm
+		err = c.request(http.MethodGet, "/api/pipeline/decisions", nil, &forms)
+		if err == nil {
+			if *jsonOutput {
+				result = forms
+			} else if len(forms) == 0 {
+				fmt.Fprintln(out, "Nenhuma US aguarda decisão de produto.")
+			} else {
+				for _, f := range forms {
+					fmt.Fprintln(out, f.String())
+				}
+				fmt.Fprintln(out, "Para responder todas de uma vez: faztudo decisions --json > respostas.json, preencha \"answers\" e rode faztudo answer --file respostas.json.")
+			}
+		}
 	case "answer/":
+		if *file != "" {
+			var forms []pipeline.StoryAnswers
+			if err = decodeConsoleJSONLoose(*file, input, &forms); err == nil {
+				err = c.request(http.MethodPost, "/api/pipeline/answer", map[string]any{"all": forms}, nil)
+			}
+			if err == nil {
+				fmt.Fprintf(out, "Respostas de %d US registradas; elas recomeçam do Passo 0.\n", len(forms))
+				return c.waitRun(out, errOut)
+			}
+			break
+		}
 		list := splitAnswers(*answers)
 		if *story < 0 || len(list) == 0 {
-			fmt.Fprintln(errOut, "informe --story e --answers")
+			fmt.Fprintln(errOut, "informe --story e --answers, ou --file com as respostas de várias US")
 			return 2
 		}
 		err = c.request(http.MethodPost, "/api/pipeline/answer", map[string]any{"story": *story, "answers": list}, nil)
@@ -374,6 +427,9 @@ func printStoryLine(out io.Writer, story pipeline.StoryRun) {
 		return
 	}
 	line := fmt.Sprintf("%s: %s (%s, validação %s", story.ID, story.Title, story.Status, story.Validation.Label())
+	if story.Integration == pipeline.IntegrationStacked {
+		line += ", " + story.IntegrationNote
+	}
 	if story.Integration == pipeline.IntegrationBlocked {
 		line += ", fora da base: " + story.IntegrationNote
 	}
@@ -441,4 +497,46 @@ func printWhy(out io.Writer, story pipeline.StoryRun) {
 			fmt.Fprintf(out, "  decisão em aberto: %s\n", d.Question)
 		}
 	}
+}
+
+// printDiagnosis lists what the diagnosis found, problems first.
+func printDiagnosis(out io.Writer, d pipeline.Diagnosis) {
+	mode := "configuração e comandos"
+	if !d.Ran {
+		mode = "só configuração; os comandos não foram executados"
+	}
+	fmt.Fprintf(out, "Diagnóstico de %s (%s)\n\n", d.Repository, mode)
+	counts := map[string]int{}
+	for _, level := range []string{pipeline.DiagnosisError, pipeline.DiagnosisWarn, pipeline.DiagnosisOK} {
+		for _, f := range d.Findings {
+			if f.Level != level {
+				continue
+			}
+			counts[level]++
+			fmt.Fprintf(out, "[%s] %s\n", strings.ToUpper(f.Level), f.Title)
+			if f.Detail != "" {
+				fmt.Fprintf(out, "       %s\n", f.Detail)
+			}
+			if f.Fix != "" {
+				fmt.Fprintf(out, "       Como resolver: %s\n", f.Fix)
+			}
+		}
+	}
+	verdict := "Pronto para rodar."
+	if !d.Ready() {
+		verdict = "Não está pronto: resolva os erros antes de rodar as US."
+	} else if counts[pipeline.DiagnosisWarn] > 0 {
+		verdict = "Pode rodar, com avisos."
+	}
+	fmt.Fprintf(out, "\n%d erro(s), %d aviso(s), %d ok. %s\n", counts[pipeline.DiagnosisError], counts[pipeline.DiagnosisWarn], counts[pipeline.DiagnosisOK], verdict)
+}
+
+// decodeConsoleJSONLoose reads a JSON file ignoring the fields it does not
+// know: the decisions form carries the questions beside the answers.
+func decodeConsoleJSONLoose(path string, input io.Reader, dst any) error {
+	data, err := readConsoleFile(path, input)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, dst)
 }

@@ -1,8 +1,9 @@
 <!--
 Sync Impact Report
-- Version: template → 1.0.0 (first ratified version)
-- Principles added: I Go simples e testado; II Português na interface; III Agentes seguros;
-  IV Economia de contexto; V Determinístico fora do LLM
+- Version: 1.0.0 → 1.1.0 (MINOR: principle IV now defines the agent session)
+- Principles changed: IV Economia de contexto — "Uma tarefa por sessão" becomes "Uma US por
+  sessão": the sequential stages of a story (Passo 0, spec, architect, implementer and its fixes)
+  share one conversation; reviewers, gates, lenses and parallel fronts always start clean
 - Templates: plan/spec/tasks templates sem mudança necessária
 - Deferred: nenhum
 -->
@@ -35,7 +36,10 @@ comentários de código em inglês.
 - Não despeje logs inteiros: `| tail -n 50`, filtre por falha (`-run TestX`, `--grep`), e cite
   só a linha decisiva.
 - Resposta final curta: o que mudou, por arquivo, em uma linha cada.
-- Uma tarefa por sessão; o contexto necessário vem no prompt, não da exploração.
+- Uma US por sessão: as etapas sequenciais da US (Passo 0, especificação, arquiteto, implementador e
+  suas correções) continuam a mesma conversa e recebem só o que ela ainda não tem. Revisores,
+  portões, lentes e frentes paralelas começam sempre em sessão limpa. O contexto necessário vem no
+  prompt, não da exploração.
 
 ### V. Determinístico fora do LLM
 Testes, lint, build, formatação, busca de arquivos e parsing ficam no código do orquestrador.
@@ -55,4 +59,4 @@ guardam o que é específico de cada agente. Emenda: PR que altera este arquivo,
 semântica (MAJOR remove/redefine princípio, MINOR adiciona, PATCH esclarece) e Sync Impact Report
 atualizado. Revisões de PR conferem aderência aos princípios.
 
-**Version**: 1.0.0 | **Ratified**: 2026-10-21 | **Last Amended**: 2026-10-28
+**Version**: 1.1.0 | **Ratified**: 2026-10-21 | **Last Amended**: 2026-12-05

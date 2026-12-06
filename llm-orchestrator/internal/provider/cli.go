@@ -85,6 +85,10 @@ type CLI struct {
 	// Parse reads the CLI's structured output (final text and token usage);
 	// false means the output was not structured and is used as is.
 	Parse func(out string) (parsed, bool)
+	// Stream reads one line of output as the CLI prints it: the events in it
+	// and whether the line is kept for Parse. Nil means the output is not
+	// streamed and is kept whole.
+	Stream func(line []byte) ([]Event, bool)
 	// Caps are what this adapter enforces and reports; see Capabilities.
 	Caps Capabilities
 }
@@ -197,8 +201,18 @@ var ClaudeCLI = CLI{
 		// --safe-mode drops the user's skills, plugins, hooks, MCP servers and
 		// CLAUDE.md (the orchestrator passes the project instructions itself)
 		// and, unlike --bare, keeps the claude.ai login.
-		args := []string{"-p", "--safe-mode", "--no-session-persistence", "--output-format", "json",
-			"--append-system-prompt", agentSystem}
+		// stream-json (which needs --verbose) prints each step as it happens,
+		// for the live activity; the final result object is the same as json's.
+		args := []string{"-p", "--safe-mode"}
+		switch {
+		case inv.Session.Resume:
+			args = append(args, "--resume", inv.Session.ID)
+		case inv.Session.Keep:
+			args = append(args, "--session-id", inv.Session.ID)
+		default:
+			args = append(args, "--no-session-persistence")
+		}
+		args = append(args, "--output-format", "stream-json", "--verbose", "--append-system-prompt", agentSystem)
 		if inv.ReadOnly && inv.Diagnose {
 			args = append(args, "--permission-mode", "dontAsk", "--tools", claudeDiagnoseTools, "--allowedTools")
 			args = append(args, claudeDiagnoseAllowed(inv.Commands)...)
@@ -221,12 +235,13 @@ var ClaudeCLI = CLI{
 		}
 		return args
 	},
-	Stdin: withRole,
-	Parse: parseClaude,
+	Stdin:  withRole,
+	Parse:  parseClaude,
+	Stream: claudeStream,
 	// Permission rules: --tools and --allowedTools under dontAsk deny any
 	// command off the list; plan mode for read-only calls.
 	Caps: Capabilities{ReadOnly: true, Write: true, CommandAllowlist: true, Diagnose: true,
-		StructuredOutput: true, TokenUsage: true, MaxTurns: true, Cancel: killsProcessGroup, Isolation: IsolationPermissionRules},
+		StructuredOutput: true, TokenUsage: true, MaxTurns: true, Sessions: true, Cancel: killsProcessGroup, Isolation: IsolationPermissionRules},
 }
 
 // CodexCLI runs OpenAI's Codex CLI through `codex exec`. Its models come from
@@ -253,21 +268,34 @@ var CodexCLI = CLI{
 		// project_doc_max_bytes=0: AGENTS.md already comes in the prompt.
 		args := []string{"exec", "--json", "--ephemeral", "--sandbox", sandbox, "--skip-git-repo-check",
 			"-c", "project_doc_max_bytes=0"}
+		switch {
+		case inv.Session.Resume:
+			// `exec resume` has no --sandbox flag; the config key sets the
+			// same mode, per call, so a resumed read-only stage stays so.
+			args = []string{"exec", "resume", "--json", "--skip-git-repo-check",
+				"-c", fmt.Sprintf("sandbox_mode=%q", sandbox), "-c", "project_doc_max_bytes=0"}
+		case inv.Session.Keep:
+			args = slices.DeleteFunc(args, func(a string) bool { return a == "--ephemeral" })
+		}
 		if inv.Model != "" {
 			args = append(args, "--model", inv.Model)
 		}
 		if inv.Effort != "" {
 			args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", inv.Effort))
 		}
+		if inv.Session.Resume {
+			args = append(args, inv.Session.ID)
+		}
 		return append(args, "-") // prompt read from stdin
 	},
 	// Codex has no system-prompt flag; prepend the instructions instead.
-	Stdin: instructionsFirst,
-	Parse: parseCodex,
+	Stdin:  instructionsFirst,
+	Parse:  parseCodex,
+	Stream: codexStream,
 	// The OS sandbox limits what may be written, not which commands run:
 	// workspace-write runs any command inside the working directory.
 	Caps: Capabilities{ReadOnly: true, Write: true, Diagnose: true,
-		StructuredOutput: true, TokenUsage: true, Cancel: killsProcessGroup, Isolation: IsolationOSSandbox},
+		StructuredOutput: true, TokenUsage: true, Sessions: true, Cancel: killsProcessGroup, Isolation: IsolationOSSandbox},
 }
 
 // GeminiCLI runs Google's Gemini CLI in headless mode. The prompt comes on
@@ -335,6 +363,23 @@ type Invocation struct {
 	// ReadDirs are directories outside WorkDir the agent may read but not
 	// change (the bundled skills).
 	ReadDirs []string
+	// Session keeps or resumes the conversation (CLIs with Caps.Sessions);
+	// the zero value is a call that keeps nothing.
+	Session Session
+	// OnEvent receives what the agent does while it runs (CLIs with Stream).
+	// It is called from the runner's goroutine and must not block.
+	OnEvent func(Event)
+}
+
+// Session says what a call does with the CLI's conversation.
+type Session struct {
+	// ID names the conversation: the one to resume or, for Claude, the one
+	// to start. Codex picks its own and reports it.
+	ID string
+	// Keep keeps a new conversation to resume later.
+	Keep bool
+	// Resume continues the conversation ID, with this call's permissions.
+	Resume bool
 }
 
 // Runner executes an invocation and returns the combined output. On failure
@@ -374,9 +419,17 @@ func (r ExecRunner) Run(ctx context.Context, inv Invocation) (string, error) {
 	if inv.CLI.Parse != nil {
 		cmd.Stdout = &stdout
 	}
+	var lines *lineWriter
+	if inv.CLI.Stream != nil {
+		lines = &lineWriter{dst: &stdout, stream: inv.CLI.Stream, onEvent: inv.OnEvent, workDir: inv.WorkDir}
+		cmd.Stdout = lines
+	}
 	cmd.Stderr = &buf
 
 	err := cmd.Run()
+	if lines != nil {
+		lines.Close()
+	}
 	out := buf.String()
 	if inv.CLI.Parse != nil {
 		if err == nil {
@@ -413,10 +466,26 @@ type SimulatedRunner struct {
 }
 
 func (s SimulatedRunner) Run(ctx context.Context, inv Invocation) (string, error) {
+	// A few made-up actions, so the live activity can be seen in simulation.
+	steps := []Event{{Kind: EventRead, Target: "README.md"}, {Kind: EventSearch, Tool: "Grep", Target: "TODO"}}
+	if !inv.ReadOnly {
+		steps = append(steps, Event{Kind: EventEdit, Target: "simulacao.txt"})
+	}
+	pause := s.Delay / time.Duration(len(steps)+1)
+	for _, ev := range steps {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(pause):
+		}
+		if inv.OnEvent != nil {
+			inv.OnEvent(ev)
+		}
+	}
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case <-time.After(s.Delay):
+	case <-time.After(pause):
 	}
 
 	effort := inv.Effort

@@ -67,6 +67,12 @@ type Step struct {
 	// Validation is a gate's final outcome, recorded on the gate's own step;
 	// empty on steps that judge nothing.
 	Validation Validation `json:"validation,omitempty"`
+	// Executable marks the outcome of a gate that runs commands (the project
+	// checks, the migration checks, a benchmark). Soft marks an outcome that
+	// is not an approval but has no executable failure behind it: a review's
+	// open issues or a judgment without evidence.
+	Executable bool `json:"executable,omitempty"`
+	Soft       bool `json:"soft,omitempty"`
 	// Checks and Findings are the results of an executable gate.
 	Checks   []quality.Result  `json:"checks,omitempty"`
 	Findings []quality.Finding `json:"findings,omitempty"`
@@ -76,6 +82,9 @@ type Step struct {
 	Commit *vcs.Commit `json:"commit,omitempty"`
 	// Calls record what each agent call of the step ran with.
 	Calls []CallRecord `json:"calls,omitempty"`
+	// Activity is what the step's agent did last while running, newest last;
+	// it starts over with each run of the step.
+	Activity []Activity `json:"activity,omitempty"`
 	// QueueMS is how long the step's agent calls waited for a slot.
 	QueueMS int64 `json:"queue_ms,omitempty"`
 	// FailureClass is what a failed or unsettled step ran into (Failure*).
@@ -116,6 +125,9 @@ type StoryRun struct {
 	// from the story text across attempts.
 	Readiness *Readiness        `json:"readiness,omitempty"`
 	Answers   []PendingDecision `json:"answers,omitempty"`
+	// DecisionRound marks a story the decision round already asked about:
+	// the questions it raises later are assumed, not asked.
+	DecisionRound bool `json:"decision_round,omitempty"`
 	// Change is the story's kind (ChangeBug, ChangeFeature, ChangeRefactor or
 	// ChangeTrivial), which decides what proves it; ChangeReason justifies a
 	// trivial one.
@@ -133,6 +145,11 @@ type StoryRun struct {
 	// rework time people logged for it.
 	Usage       *RunUsage     `json:"usage,omitempty"`
 	HumanReview []HumanReview `json:"human_review,omitempty"`
+	// Usage is what the story spent in this run, every attempt included;
+	// UsageAll what it spent in every run on this repository, this one
+	// included. Runs is how many runs it went through.
+	UsageAll *RunUsage `json:"usage_all,omitempty"`
+	Runs     int       `json:"runs,omitempty"`
 	// Reproduction is a bug fix's proof that its tests fail before the fix.
 	Reproduction *Reproduction `json:"reproduction,omitempty"`
 	// Acceptance is the functional QA's judgment of each scenario.
@@ -151,7 +168,14 @@ type StoryRun struct {
 	StartedAt       *time.Time  `json:"started_at,omitempty"`
 	DurationMS      int64       `json:"duration_ms,omitempty"`
 	Plan            *Plan       `json:"plan,omitempty"`
-	Branch          string      `json:"branch,omitempty"`
+	// FastPath marks a trivial story running without specification nor
+	// architect (see fastpath.go).
+	FastPath bool `json:"fast_path,omitempty"`
+	// Session is the agent conversation the story's sequential stages share
+	// and SessionSeen the steps whose output it holds (see session.go).
+	Session     *provider.SessionRef `json:"session,omitempty"`
+	SessionSeen []string             `json:"session_seen,omitempty"`
+	Branch      string               `json:"branch,omitempty"`
 	// Wave is the 1-based group of stories developed in parallel; DependsOn
 	// lists the stories it waits for, as the dependency analysis found them.
 	Wave      int      `json:"wave,omitempty"`
@@ -196,10 +220,15 @@ type Run struct {
 	Operations []Operation  `json:"operations,omitempty"`
 	// ResumeChecks are why the last resume redid what it redid.
 	ResumeChecks []Invalidation `json:"resume_checks,omitempty"`
+	// Stack is the run's review stack, once a story approved with
+	// reservations opened it.
+	Stack *Stack `json:"stack,omitempty"`
 	// Delivery is where the run's delivery package was written.
 	Delivery *Delivery `json:"delivery,omitempty"`
-	// Usage is what the run spent, as observed.
-	Usage *RunUsage `json:"usage,omitempty"`
+	// Usage is what the run spent, as observed; PrepUsage the part no story
+	// owns (discovery and the dependency analysis).
+	Usage     *RunUsage `json:"usage,omitempty"`
+	PrepUsage *RunUsage `json:"prep_usage,omitempty"`
 	// ID correlates everything the run recorded.
 	ID      string     `json:"id,omitempty"`
 	Stories []StoryRun `json:"stories"`

@@ -32,6 +32,14 @@ const playwrightJSON = `{"suites":[{"title":"cart.spec.ts","file":"e2e/cart.spec
    {"projectName":"chromium","status":"expected","results":[{"duration":1200,"attachments":[{"name":"screenshot","path":"test-results/a.png"}]}]},
    {"projectName":"webkit","status":"unexpected","results":[{"duration":900,"attachments":[]}]}]}]}]}]}`
 
+// jestJSON is the shape `jest --json --outputFile` writes.
+const jestJSON = `{"numTotalTests": 3, "testResults": [
+ {"name": "/repo/apps/api/test/reports.e2e-spec.ts", "status": "failed", "message": "", "assertionResults": [
+  {"ancestorTitles": ["Relatórios"], "title": "US101-API-01 rota do painel responde 404", "status": "passed", "duration": 12},
+  {"ancestorTitles": ["Relatórios", "visualizar"], "title": "não expõe valores", "status": "failed", "duration": 3},
+  {"ancestorTitles": [], "title": "pendente", "status": "pending", "duration": null}]},
+ {"name": "/repo/apps/api/test/broken.e2e-spec.ts", "status": "failed", "message": "Test suite failed to run", "assertionResults": []}]}`
+
 func TestParseReports(t *testing.T) {
 	cases, err := ParseReport(ReportGoJSON, []byte(goJSON))
 	if err != nil {
@@ -67,7 +75,23 @@ func TestParseReports(t *testing.T) {
 		t.Errorf("playwright attachments/file = %+v", cases[0])
 	}
 
-	for format, data := range map[string]string{ReportGoJSON: "ok shop 0.1s\n", ReportJUnit: "<testsuites/>", ReportPlaywright: "{]"} {
+	cases, err = ParseReport(ReportJest, []byte(jestJSON))
+	if err != nil || len(cases) != 4 {
+		t.Fatalf("jest = %+v, %v", cases, err)
+	}
+	if cases[0].Name != "Relatórios › US101-API-01 rota do painel responde 404" || cases[0].Status != CasePassed ||
+		cases[0].Suite != "Relatórios" || cases[0].DurationMS != 12 || !strings.HasSuffix(cases[0].File, "reports.e2e-spec.ts") {
+		t.Errorf("jest case = %+v", cases[0])
+	}
+	if cases[1].Status != CaseFailed || cases[2].Status != CaseSkipped {
+		t.Errorf("jest statuses = %+v", cases)
+	}
+	if cases[3].Name != "Test suite failed to run" || cases[3].Status != CaseFailed || !strings.HasSuffix(cases[3].File, "broken.e2e-spec.ts") {
+		t.Errorf("a file that never ran must be a failed case: %+v", cases[3])
+	}
+
+	for format, data := range map[string]string{ReportGoJSON: "ok shop 0.1s\n", ReportJUnit: "<testsuites/>", ReportPlaywright: "{]",
+		ReportJest: `{"testResults": []}`} {
 		if _, err := ParseReport(format, []byte(data)); err == nil {
 			t.Errorf("%s accepted a report without cases: %q", format, data)
 		}
@@ -86,6 +110,11 @@ func TestRunReadsTheReportOrSaysWhyNot(t *testing.T) {
 	res = run(Command{Name: "web", Run: "mkdir -p out && cat > out/junit.xml <<'X'\n" + junitXML + "\nX", Report: &ReportSpec{Format: ReportJUnit, Path: "out/junit.xml"}})
 	if !res.Report.Read() || len(res.Cases) != 3 {
 		t.Fatalf("junit file: %+v (%s)", res.Report, res.Output)
+	}
+
+	res = run(Command{Name: "api", Run: "mkdir -p out && cat > out/jest.json <<'X'\n" + jestJSON + "\nX", Report: &ReportSpec{Format: ReportJest, Path: "out/jest.json"}})
+	if !res.Report.Read() || len(res.Cases) != 4 || res.Report.Passed != 1 || res.Report.Failed != 2 || res.Report.Skipped != 1 {
+		t.Fatalf("jest file: %+v (%s)", res.Report, res.Output)
 	}
 
 	// The file from the last command is older than this one: not its report.

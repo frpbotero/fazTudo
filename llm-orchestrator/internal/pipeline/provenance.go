@@ -66,6 +66,8 @@ type CallRecord struct {
 	// to fit the context budget.
 	PromptBytes int `json:"prompt_bytes"`
 	Truncated   int `json:"truncated,omitempty"`
+	// Resumed marks a call that continued the story's kept conversation.
+	Resumed bool `json:"resumed,omitempty"`
 	// RunID, Story, Step, Attempt and Commit correlate the call with the
 	// rest of the run's records; At is when it ended.
 	RunID   string    `json:"run_id,omitempty"`
@@ -104,6 +106,11 @@ func callRecord(req provider.Request, resp *provider.Response, overrides map[str
 	r.PromptBytes, r.Truncated = len(req.Prompt), strings.Count(req.Prompt, truncationMark)
 	if resp != nil {
 		r.Provider, r.Model = resp.Name, resp.Model
+		if resp.Resumed && req.ResumePrompt != "" {
+			// What was sent: the conversation already held the rest.
+			r.PromptSHA, r.Resumed = sha(req.ResumePrompt), true
+			r.PromptBytes, r.Truncated = len(req.ResumePrompt), strings.Count(req.ResumePrompt, truncationMark)
+		}
 	}
 	for _, m := range reSkillLine.FindAllStringSubmatch(req.Prompt, -1) {
 		ref := SkillRef{Name: m[1], Hash: skills.Hash(m[1])}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -26,6 +27,10 @@ const (
 	// IntegrationBlocked means the story was kept out of the base: its branch
 	// stays for review and the stories depending on it do not run.
 	IntegrationBlocked Integration = "blocked"
+	// IntegrationStacked means the story is in the run's review stack, a
+	// FazTudo branch the following stories build on, and not in the base: it
+	// was approved with reservations, or was built on a story that was.
+	IntegrationStacked Integration = "stacked"
 	// IntegrationPartial means some repositories took the story and others
 	// did not: nothing was reset, the run stops and Reconcile completes it.
 	IntegrationPartial Integration = "partial"
@@ -85,6 +90,8 @@ func promotable(st StoryRun, policy workspace.Policy) string {
 		return "validação reprovada"
 	case ValidationInconclusive:
 		return "validação inconclusiva"
+	case ValidationReserved:
+		return "aprovada com ressalvas, sem pilha de revisão para recebê-la"
 	}
 	if policy.PromoteUnverified {
 		return ""
@@ -165,6 +172,14 @@ func (o *Orchestrator) promoteStory(ctx context.Context, ss *session, st *storyS
 	label := storyLabel(st.sc.Story)
 	p := Promotion{Stories: []string{label}, Branch: from, started: time.Now()}
 	reason := promotable(o.storyRun(st.si), ss.policy)
+	if o.storyRun(st.si).Validation == ValidationReserved && ss.policy.StackReservations() {
+		// Approved with reservations: it goes to the review stack, which
+		// stands in for the base from here on.
+		if !o.openStack(ctx, ss) {
+			return false
+		}
+		reason = ""
+	}
 	if reason == "" && (st.verifiedAt.IsZero() || len(o.changedFiles(ss, st.verifiedAt)) > 0) {
 		var alive bool
 		if p.Checks, reason, alive = o.verifyCandidate(ctx, ss, label); !alive {
@@ -184,7 +199,7 @@ func (o *Orchestrator) promoteStory(ctx context.Context, ss *session, st *storyS
 	if !o.mergeIntoBase(ctx, ss, st.sc.Story.Title, &p, []int{st.si}) {
 		return false
 	}
-	p.Status = IntegrationIntegrated
+	p.Status, p.Reason = o.landed(ss, []int{st.si})
 	o.recordPromotion(p, []int{st.si})
 	return true
 }
@@ -195,6 +210,9 @@ func (o *Orchestrator) blockPromotion(ctx context.Context, ss *session, stories 
 	p.Status, p.Reason = IntegrationBlocked, reason
 	o.recordPromotion(p, stories)
 	o.logf(LevelWarn, "%s fora da branch base: %s. A branch %s fica para revisão.", strings.Join(p.Stories, ", "), reason, p.Branch)
+	for _, si := range stories {
+		o.warnStaleMigrations(o.storyRun(si))
+	}
 	if err := ss.git.SwitchBranches(ctx, ss.bases); err != nil {
 		o.failRun(fmt.Errorf("voltar para a branch base depois de bloquear %s: %w", strings.Join(p.Stories, ", "), err))
 		return false
@@ -265,7 +283,7 @@ func (o *Orchestrator) unmetDependencyLocked(si int, list []stories.Story) strin
 			return fmt.Sprintf("%s %s, cuja integração ficou parcial", dependsPrefix, name)
 		case dep.Integration == IntegrationBlocked || dep.Status == StepSkipped:
 			return fmt.Sprintf("%s %s, que não entrou na base", dependsPrefix, name)
-		case o.run.Bases["."] != "" && dep.Integration != IntegrationIntegrated:
+		case o.run.Bases["."] != "" && dep.Integration != IntegrationIntegrated && dep.Integration != IntegrationStacked:
 			// The dependent builds on the base: what it needs must be there,
 			// in an approved and identified snapshot.
 			return fmt.Sprintf("%s %s, que ainda não está na base", dependsPrefix, name)
@@ -298,7 +316,7 @@ func (o *Orchestrator) dependencySnapshots(si int, list []stories.Story) map[str
 		label := storyLabel(list[d])
 		for i := len(o.run.Promotions) - 1; i >= 0; i-- {
 			p := o.run.Promotions[i]
-			if p.Status == IntegrationIntegrated && slices.Contains(p.Stories, label) {
+			if (p.Status == IntegrationIntegrated || p.Status == IntegrationStacked) && slices.Contains(p.Stories, label) {
 				out[label] = p.Commit
 				break
 			}
@@ -378,6 +396,10 @@ func (o *Orchestrator) mergeIntoBase(ctx context.Context, ss *session, label str
 		return false
 	}
 	o.recordOperation(Operation{Key: key, Kind: "merge-base", Target: ss.bases["."], Result: sha})
+	if ss.realBases != nil {
+		o.logf(LevelSuccess, "%s entrou na pilha de revisão (%s); a base não foi alterada.", label, ss.bases["."])
+		return true
+	}
 	o.logf(LevelSuccess, "%s integrada na branch base (%s).", label, baseLabels(ctx, ss.git))
 	return true
 }
@@ -445,4 +467,36 @@ func (o *Orchestrator) hostMergeMissing(ctx context.Context, ss *session, si int
 		}
 	}
 	return ""
+}
+
+// warnStaleMigrations says that a story kept out of the base may have left
+// its migrations applied to the test database its commands ran on: the base
+// code no longer matches that database, and the next baseline would fail
+// almost whole against it.
+func (o *Orchestrator) warnStaleMigrations(run StoryRun) {
+	files := migrationFiles(run)
+	if len(files) == 0 {
+		return
+	}
+	o.logf(LevelWarn, "%s alterou migrations (%s) e ficou fora da base: se os testes as aplicaram no banco de teste, recrie-o antes da próxima execução, "+
+		"ou a linha de base da base vai falhar contra ele.", run.Title, strings.Join(clipList(files, 3), ", "))
+}
+
+// migrationFiles lists the migration and schema files the story's commits
+// touched.
+func migrationFiles(run StoryRun) []string {
+	var out []string
+	for _, s := range run.Steps {
+		if s.Commit == nil {
+			continue
+		}
+		for _, f := range s.Commit.Files {
+			p := "/" + filepath.ToSlash(f.Path)
+			if (strings.Contains(p, "/migrations/") || strings.Contains(p, "/migration/") ||
+				strings.HasSuffix(p, ".sql") || strings.HasSuffix(p, "/schema.prisma")) && !slices.Contains(out, f.Path) {
+				out = append(out, f.Path)
+			}
+		}
+	}
+	return out
 }

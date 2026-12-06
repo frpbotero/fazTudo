@@ -101,6 +101,7 @@ func (o *Orchestrator) callAgent(ctx context.Context, ref stepRef, req provider.
 		}
 		defer slots.release()
 	}
+	req.OnEvent = o.onActivity(ref)
 	resp, err := o.exec.Execute(ctx, req, o.providerLog)
 	o.recordUsage(ref, req, resp, attempt)
 	o.account(ref.story, resp, policy)

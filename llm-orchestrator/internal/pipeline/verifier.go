@@ -287,9 +287,42 @@ func (o *Orchestrator) assessChecks(ctx context.Context, ss *session, st *storyS
 		})
 	}
 
-	a.traces = quality.TraceTests(dir, st.reqs)
+	a.traces = quality.TraceTests(dir, storyRequirements(dir, st))
 	a.issues = append(a.issues, o.traceIssues(ss, a.traces, st.plan)...)
 	return a, true
+}
+
+// maxAddedRequirements bounds the IDs a story's own tests add to its trace.
+const maxAddedRequirements = 60
+
+// addedTestDescription labels a test ID the story's tests brought in beside
+// the specification's.
+const addedTestDescription = "caso acrescentado durante a US"
+
+// storyRequirements are the specification's test IDs plus the IDs the story's
+// own tests are named with since the baseline: a fixer that answers QA with a
+// new test names it with a new ID, and QA must see that case ran and passed.
+// An ID-shaped value inside a test's body is data, not a test.
+func storyRequirements(dir string, st *storyState) []quality.Requirement {
+	if st.baseline == nil {
+		return st.reqs
+	}
+	reqs := slices.Clone(st.reqs)
+	known := func(id string) bool {
+		return slices.Contains(st.baseline.TestIDs, id) ||
+			slices.ContainsFunc(reqs, func(r quality.Requirement) bool { return r.ID == id })
+	}
+	added := 0
+	for _, id := range quality.TestNameIDs(dir) {
+		if added == maxAddedRequirements {
+			break
+		}
+		if !known(id) {
+			reqs = append(reqs, quality.Requirement{ID: id, Description: addedTestDescription})
+			added++
+		}
+	}
+	return reqs
 }
 
 // addFailure keeps one issue per cause: a command that only repeats failures
@@ -427,9 +460,19 @@ func (o *Orchestrator) sweepLeftovers(roots, patterns []string) {
 // changedFiles lists files modified since t, excluding protected inputs.
 func (o *Orchestrator) changedFiles(ss *session, t time.Time) []string {
 	protected := ss.guard.Files()
-	return slices.DeleteFunc(quality.ChangedSince(ss.repo, t), func(f string) bool {
+	changed := slices.DeleteFunc(quality.ChangedSince(ss.repo, t), func(f string) bool {
 		return slices.Contains(protected, f)
 	})
+	if ss.git == nil || len(changed) == 0 {
+		return changed
+	}
+	// A command's cache or build output is newer too, but git ignores it:
+	// it is no one's change, and a reviewer must not be shown it as one.
+	ignored, err := ss.git.IgnoredPaths(context.Background(), changed)
+	if err != nil || len(ignored) == 0 {
+		return changed
+	}
+	return slices.DeleteFunc(changed, func(f string) bool { return slices.Contains(ignored, f) })
 }
 
 var frontendExts = map[string]bool{
@@ -510,6 +553,21 @@ func (o *Orchestrator) assignCommand(c quality.Command, plan Plan) string {
 	return defaultImplementer(o.stages, plan)
 }
 
+// assignTrace finds who writes a required test: the layer its ID names
+// ("US101-WEB-14" is the frontend's, "US101-API-02" the backend's), else its
+// kind.
+func (o *Orchestrator) assignTrace(t quality.Trace, plan Plan) string {
+	for _, seg := range strings.Split(strings.ToUpper(t.ID), "-") {
+		switch seg {
+		case "WEB", "FE", "FRONT", "UI", "UX", "TELA":
+			return o.prefer("frontend", plan)
+		case "API", "BE", "BACK", "DB", "MIG", "DADOS":
+			return o.prefer("backend", plan)
+		}
+	}
+	return o.assignKind(t.Kind, plan)
+}
+
 func (o *Orchestrator) assignKind(kind string, plan Plan) string {
 	switch kind {
 	case "e2e":
@@ -530,7 +588,7 @@ func (o *Orchestrator) traceIssues(ss *session, traces []quality.Trace, plan Pla
 		if t.Found() || (t.Kind == "e2e" && ss.policy.StageDisabled("e2e")) {
 			continue
 		}
-		agent := o.assignKind(t.Kind, plan)
+		agent := o.assignTrace(t, plan)
 		if _, seen := missing[agent]; !seen {
 			order = append(order, agent)
 		}
@@ -567,7 +625,7 @@ func (o *Orchestrator) skippedIssues(ss *session, traces []quality.Trace, plan P
 		if t.Status != quality.TraceSkipped || (t.Kind == "e2e" && ss.policy.StageDisabled("e2e")) {
 			continue
 		}
-		agent := o.assignKind(t.Kind, plan)
+		agent := o.assignTrace(t, plan)
 		if _, seen := skipped[agent]; !seen {
 			order = append(order, agent)
 		}

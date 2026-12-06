@@ -301,3 +301,40 @@ func TestConsoleExplainsEachStepAndLogsReviewTime(t *testing.T) {
 		t.Errorf("why without --story = %d", code)
 	}
 }
+
+// The console's new commands end to end, in simulation: the diagnosis reads
+// the configuration, a run that waits on nothing has no decision to list,
+// and a saved journal is judged again from its file.
+func TestConsoleDoctorDecisionsAndReplay(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	repo := t.TempDir()
+	var out, errs bytes.Buffer
+	code := runConsole([]string{"doctor", "--static", "--repo", repo, "--config", ""}, strings.NewReader(""), &out, &errs)
+	if code != 1 || !strings.Contains(out.String(), "Nenhum comando de verificação") || !strings.Contains(out.String(), "Não está pronto") {
+		t.Fatalf("doctor on an empty repository: code %d\n%s%s", code, out.String(), errs.String())
+	}
+
+	out.Reset()
+	if code := runConsole([]string{"decisions", "--repo", repo, "--config", ""}, strings.NewReader(""), &out, &errs); code != 0 || !strings.Contains(out.String(), "Nenhuma US aguarda decisão") {
+		t.Fatalf("decisions: code %d\n%s%s", code, out.String(), errs.String())
+	}
+
+	journal := `{"schema": 1, "run": {"stories": [{"id": "US-1", "title": "US-1 Catálogo", "status": "warning", "validation": "failed",
+		"steps": [{"id": "checks", "status": "done", "validation": "passed"}, {"id": "review", "status": "warning", "validation": "failed"}]}]}}`
+	file := filepath.Join(t.TempDir(), "run.json")
+	if err := os.WriteFile(file, []byte(journal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := runConsole([]string{"replay", "--stack", "--file", file}, strings.NewReader(""), &out, &errs); code != 0 ||
+		!strings.Contains(out.String(), "US-1 Catálogo: validação aprovada com ressalvas (reprovada → aprovada com ressalvas)") {
+		t.Fatalf("replay: code %d\n%s%s", code, out.String(), errs.String())
+	}
+	out.Reset()
+	if code := runConsole([]string{"replay", "--file", file, "--json"}, strings.NewReader(""), &out, &errs); code != 0 || !strings.Contains(out.String(), `"replayed": "failed"`) {
+		t.Fatalf("replay --json: code %d\n%s", code, out.String())
+	}
+	if code := runConsole([]string{"replay", "--file", filepath.Join(t.TempDir(), "nada.json")}, strings.NewReader(""), &out, &errs); code != 2 {
+		t.Errorf("a missing journal is a usage error: %d", code)
+	}
+}

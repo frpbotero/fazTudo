@@ -136,7 +136,7 @@ Ao publicar uma tag (`git tag v0.2.0 && git push origin v0.2.0`), o workflow
    `HU 3`, `User Story …` ou `História …` vira uma US; o texto antes da primeira vira contexto comum.
 5. Escolha entre **desenvolvimento contínuo** (todas as US, na ordem do documento) ou **apenas uma US**,
    decida se é **simulação** ou **execução real** e inicie.
-6. Acompanhe em **Execução**: etapas, saídas dos agentes, commits, diffs e o log em tempo real.
+6. Acompanhe em **Execução**: etapas, o que cada agente está fazendo agora (arquivo lido, editado, comando), saídas dos agentes, commits, diffs e o log em tempo real.
 
 > Comece em simulação para ver o fluxo. A execução real deixa os agentes editar arquivos e rodar só os
 > comandos de verificação e os liberados na política, e roda esses comandos no shell: use em repositórios que você controla e com o git limpo
