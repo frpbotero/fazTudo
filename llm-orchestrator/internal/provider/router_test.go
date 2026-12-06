@@ -190,7 +190,7 @@ func TestCLIArgs(t *testing.T) {
 	inv := Invocation{Model: "opus", Effort: "high", System: "sys", Prompt: "task"}
 	claude := ClaudeCLI.Args(inv)
 	if !containsSeq(claude, "--model", "opus") || !containsSeq(claude, "--effort", "high") ||
-		!containsSeq(claude, "--append-system-prompt", agentSystem) || !containsSeq(claude, "--output-format", "json") ||
+		!containsSeq(claude, "--append-system-prompt", agentSystem) || !containsSeq(claude, "--output-format", "stream-json") || !slices.Contains(claude, "--verbose") ||
 		!slices.Contains(claude, "--safe-mode") || !containsSeq(claude, "--permission-mode", "dontAsk") {
 		t.Errorf("unexpected claude args: %v", claude)
 	}

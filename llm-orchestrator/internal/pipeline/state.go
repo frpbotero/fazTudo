@@ -82,6 +82,9 @@ type Step struct {
 	Commit *vcs.Commit `json:"commit,omitempty"`
 	// Calls record what each agent call of the step ran with.
 	Calls []CallRecord `json:"calls,omitempty"`
+	// Activity is what the step's agent did last while running, newest last;
+	// it starts over with each run of the step.
+	Activity []Activity `json:"activity,omitempty"`
 	// QueueMS is how long the step's agent calls waited for a slot.
 	QueueMS int64 `json:"queue_ms,omitempty"`
 	// FailureClass is what a failed or unsettled step ran into (Failure*).

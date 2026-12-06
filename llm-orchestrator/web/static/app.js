@@ -1384,9 +1384,24 @@ Critérios de aceitação:
     return parts.join('');
   }
 
+  // renderActivity lists what the step's agent did last, newest first: live
+  // while it runs, and kept on a failed step to show where it stopped.
+  function renderActivity(s) {
+    if (!s.activity?.length) return '';
+    const items = s.activity.slice().reverse()
+      .map((a) => `<li><span class="time">${esc(fmtClock(a.at))}</span><span>${esc(a.text)}</span></li>`).join('');
+    return `<div class="activity"><h4>Atividade${s.status === 'running' ? ' ao vivo' : ''}</h4><ol>${items}</ol></div>`;
+  }
+
+  function fmtClock(iso) {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
   function stepBody(s, key, ctx) {
     const blocks = [];
     if (s.error) blocks.push(`<div class="step-error">${esc(s.error)}</div>`);
+    blocks.push(renderActivity(s));
     if (s === ctx.run.analysis) blocks.push(renderWaves(ctx.run));
     if (s.kind === 'fix') blocks.push(renderIssues(s.issues, 'Correções solicitadas'));
     else if (s.issues?.length) blocks.push(renderIssues(s.issues, ['failed', 'warning'].includes(s.status) ? 'Problemas não resolvidos' : 'Problemas encontrados'));
@@ -1409,11 +1424,13 @@ Critérios de aceitação:
     const key = ctx.isRunStep ? s.id : `${ctx.si}:${s.id}`;
     const tag = KIND_TAGS[s.kind] ? `<span class="tag">${KIND_TAGS[s.kind]}</span>` : '';
     const sub = [s.note || s.role, s.round && s.kind !== 'stream' ? `rodada ${s.round}` : ''].filter(Boolean).join(' · ');
+    const live = s.status === 'running' && s.activity?.length ? s.activity[s.activity.length - 1].text : '';
     const row = `
       <span class="mark">${stepMarker(s)}</span>
       <span class="step-main">
         <span class="step-title"><span>${esc(s.title)}</span>${tag}</span>
         ${sub ? `<span class="step-sub">${esc(sub)}</span>` : ''}
+        ${live ? `<span class="step-live" title="${esc(live)}">${esc(live)}</span>` : ''}
       </span>
       <span class="step-side">${stepSide(s, ctx)}</span>`;
     const body = stepBody(s, key, ctx);
