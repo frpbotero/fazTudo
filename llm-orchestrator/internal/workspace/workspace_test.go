@@ -293,6 +293,22 @@ func TestPolicyFastPath(t *testing.T) {
 	}
 }
 
+func TestPolicySessions(t *testing.T) {
+	if !DefaultPolicy().SessionsOn() {
+		t.Error("sessions are on by default")
+	}
+	m, _ := NewManager(t.TempDir())
+	p := m.Policy()
+	p.Sessions = "Off"
+	if saved, err := m.SetPolicy(p); err != nil || saved.SessionsOn() {
+		t.Errorf("off not kept: %q %v", saved.Sessions, err)
+	}
+	p.Sessions = "talvez"
+	if _, err := m.SetPolicy(p); err == nil {
+		t.Error("unknown sessions accepted")
+	}
+}
+
 func TestPolicyFlowNormalization(t *testing.T) {
 	p := DefaultPolicy()
 	p.Flow, p.DisabledStages = FlowCustom, []string{"docs", "arch", "bogus", "docs"}

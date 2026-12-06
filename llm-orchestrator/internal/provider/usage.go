@@ -35,6 +35,8 @@ type parsed struct {
 	Text      string
 	Usage     *Usage
 	TurnLimit bool
+	// SessionID is the conversation the CLI kept, when it reports one.
+	SessionID string
 }
 
 // parseClaude reads the single result object of `claude -p --output-format
@@ -47,12 +49,13 @@ func parseClaude(out string) (parsed, bool) {
 			continue
 		}
 		var r struct {
-			Type     string  `json:"type"`
-			Subtype  string  `json:"subtype"`
-			Result   string  `json:"result"`
-			NumTurns int     `json:"num_turns"`
-			Cost     float64 `json:"total_cost_usd"`
-			Usage    struct {
+			Type      string  `json:"type"`
+			Subtype   string  `json:"subtype"`
+			Result    string  `json:"result"`
+			SessionID string  `json:"session_id"`
+			NumTurns  int     `json:"num_turns"`
+			Cost      float64 `json:"total_cost_usd"`
+			Usage     struct {
 				Input       int64 `json:"input_tokens"`
 				CacheWrite  int64 `json:"cache_creation_input_tokens"`
 				CacheRead   int64 `json:"cache_read_input_tokens"`
@@ -73,6 +76,7 @@ func parseClaude(out string) (parsed, bool) {
 				Turns:        r.NumTurns,
 			},
 			TurnLimit: r.Subtype == "error_max_turns",
+			SessionID: r.SessionID,
 		}, true
 	}
 	return parsed{}, false
@@ -87,8 +91,9 @@ func parseCodex(out string) (parsed, bool) {
 	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
 	for sc.Scan() {
 		var ev struct {
-			Type string `json:"type"`
-			Item struct {
+			Type     string `json:"type"`
+			ThreadID string `json:"thread_id"`
+			Item     struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"item"`
@@ -103,6 +108,8 @@ func parseCodex(out string) (parsed, bool) {
 			continue
 		}
 		switch {
+		case ev.Type == "thread.started":
+			p.SessionID = ev.ThreadID
 		case ev.Type == "item.completed" && ev.Item.Type == "agent_message":
 			p.Text, found = ev.Item.Text, true
 		case ev.Type == "turn.completed":

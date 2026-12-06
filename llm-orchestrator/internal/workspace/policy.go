@@ -151,7 +151,22 @@ type Policy struct {
 	// FastPathAuto (default) when Passo 0 and the risk rules agree it is
 	// small; FastPathOff runs the whole flow for every story.
 	FastPath string `json:"fast_path,omitempty"`
+	// Sessions keeps one agent conversation per story across its sequential
+	// stages (Passo 0, spec, architect, implementer and its fixes):
+	// SessionsAuto (default) resumes it on the provider that kept it;
+	// SessionsOff starts every call from nothing. Reviews and gates always
+	// start clean.
+	Sessions string `json:"sessions,omitempty"`
 }
+
+// Session policies.
+const (
+	SessionsAuto = "auto"
+	SessionsOff  = "off"
+)
+
+// SessionsOn reports whether a story's sequential stages share a conversation.
+func (p Policy) SessionsOn() bool { return p.Sessions != SessionsOff }
 
 // Fast path policies.
 const (
@@ -289,6 +304,10 @@ func (p Policy) Normalize() Policy {
 	}
 	if len(p.EnvReset) == 0 {
 		p.EnvReset = nil
+	}
+	p.Sessions = strings.ToLower(strings.TrimSpace(p.Sessions))
+	if p.Sessions == SessionsAuto {
+		p.Sessions = ""
 	}
 	p.FastPath = strings.ToLower(strings.TrimSpace(p.FastPath))
 	if p.FastPath == FastPathAuto {
@@ -440,6 +459,9 @@ func (p Policy) Validate() error {
 	}
 	if !slices.Contains([]string{"", DecisionsAsk, DecisionsAssume}, p.Decisions) {
 		return fmt.Errorf("decisions desconhecido: %q (use %q ou %q)", p.Decisions, DecisionsAsk, DecisionsAssume)
+	}
+	if !slices.Contains([]string{"", SessionsAuto, SessionsOff}, p.Sessions) {
+		return fmt.Errorf("sessions desconhecido: %q (use %q ou %q)", p.Sessions, SessionsAuto, SessionsOff)
 	}
 	if !slices.Contains([]string{"", FastPathAuto, FastPathOff}, p.FastPath) {
 		return fmt.Errorf("fast_path desconhecido: %q (use %q ou %q)", p.FastPath, FastPathAuto, FastPathOff)

@@ -29,6 +29,8 @@ type fakeExecutor struct {
 	failIf  func(req provider.Request) bool   // fails the call after its side effects
 	answer  func(req provider.Request) string // when it returns text, that is the output
 	usage   *provider.Usage                   // reported by every call when set
+	// sessions answers KeepSession calls like a CLI that keeps conversations.
+	sessions bool
 }
 
 func (f *fakeExecutor) Execute(ctx context.Context, req provider.Request, logf provider.Logf) (*provider.Response, error) {
@@ -74,7 +76,14 @@ func (f *fakeExecutor) Execute(ctx context.Context, req provider.Request, logf p
 		u := *f.usage
 		usage = &u
 	}
-	return &provider.Response{Output: out, Name: "Fake", Model: "m1", Usage: usage}, nil
+	resp := &provider.Response{Output: out, Name: "Fake", Model: "m1", Usage: usage}
+	if f.sessions && req.KeepSession {
+		resp.Provider, resp.SessionID, resp.Resumed = provider.Claude, "conversa-1", req.Session != nil
+		if req.Session != nil {
+			resp.SessionID = req.Session.ID
+		}
+	}
+	return resp, nil
 }
 
 func (f *fakeExecutor) SetDryRun(v bool) { f.dry = v }

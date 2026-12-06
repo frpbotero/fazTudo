@@ -203,8 +203,16 @@ var ClaudeCLI = CLI{
 		// and, unlike --bare, keeps the claude.ai login.
 		// stream-json (which needs --verbose) prints each step as it happens,
 		// for the live activity; the final result object is the same as json's.
-		args := []string{"-p", "--safe-mode", "--no-session-persistence", "--output-format", "stream-json", "--verbose",
-			"--append-system-prompt", agentSystem}
+		args := []string{"-p", "--safe-mode"}
+		switch {
+		case inv.Session.Resume:
+			args = append(args, "--resume", inv.Session.ID)
+		case inv.Session.Keep:
+			args = append(args, "--session-id", inv.Session.ID)
+		default:
+			args = append(args, "--no-session-persistence")
+		}
+		args = append(args, "--output-format", "stream-json", "--verbose", "--append-system-prompt", agentSystem)
 		if inv.ReadOnly && inv.Diagnose {
 			args = append(args, "--permission-mode", "dontAsk", "--tools", claudeDiagnoseTools, "--allowedTools")
 			args = append(args, claudeDiagnoseAllowed(inv.Commands)...)
@@ -233,7 +241,7 @@ var ClaudeCLI = CLI{
 	// Permission rules: --tools and --allowedTools under dontAsk deny any
 	// command off the list; plan mode for read-only calls.
 	Caps: Capabilities{ReadOnly: true, Write: true, CommandAllowlist: true, Diagnose: true,
-		StructuredOutput: true, TokenUsage: true, MaxTurns: true, Cancel: killsProcessGroup, Isolation: IsolationPermissionRules},
+		StructuredOutput: true, TokenUsage: true, MaxTurns: true, Sessions: true, Cancel: killsProcessGroup, Isolation: IsolationPermissionRules},
 }
 
 // CodexCLI runs OpenAI's Codex CLI through `codex exec`. Its models come from
@@ -260,11 +268,23 @@ var CodexCLI = CLI{
 		// project_doc_max_bytes=0: AGENTS.md already comes in the prompt.
 		args := []string{"exec", "--json", "--ephemeral", "--sandbox", sandbox, "--skip-git-repo-check",
 			"-c", "project_doc_max_bytes=0"}
+		switch {
+		case inv.Session.Resume:
+			// `exec resume` has no --sandbox flag; the config key sets the
+			// same mode, per call, so a resumed read-only stage stays so.
+			args = []string{"exec", "resume", "--json", "--skip-git-repo-check",
+				"-c", fmt.Sprintf("sandbox_mode=%q", sandbox), "-c", "project_doc_max_bytes=0"}
+		case inv.Session.Keep:
+			args = slices.DeleteFunc(args, func(a string) bool { return a == "--ephemeral" })
+		}
 		if inv.Model != "" {
 			args = append(args, "--model", inv.Model)
 		}
 		if inv.Effort != "" {
 			args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", inv.Effort))
+		}
+		if inv.Session.Resume {
+			args = append(args, inv.Session.ID)
 		}
 		return append(args, "-") // prompt read from stdin
 	},
@@ -275,7 +295,7 @@ var CodexCLI = CLI{
 	// The OS sandbox limits what may be written, not which commands run:
 	// workspace-write runs any command inside the working directory.
 	Caps: Capabilities{ReadOnly: true, Write: true, Diagnose: true,
-		StructuredOutput: true, TokenUsage: true, Cancel: killsProcessGroup, Isolation: IsolationOSSandbox},
+		StructuredOutput: true, TokenUsage: true, Sessions: true, Cancel: killsProcessGroup, Isolation: IsolationOSSandbox},
 }
 
 // GeminiCLI runs Google's Gemini CLI in headless mode. The prompt comes on
@@ -343,9 +363,23 @@ type Invocation struct {
 	// ReadDirs are directories outside WorkDir the agent may read but not
 	// change (the bundled skills).
 	ReadDirs []string
+	// Session keeps or resumes the conversation (CLIs with Caps.Sessions);
+	// the zero value is a call that keeps nothing.
+	Session Session
 	// OnEvent receives what the agent does while it runs (CLIs with Stream).
 	// It is called from the runner's goroutine and must not block.
 	OnEvent func(Event)
+}
+
+// Session says what a call does with the CLI's conversation.
+type Session struct {
+	// ID names the conversation: the one to resume or, for Claude, the one
+	// to start. Codex picks its own and reports it.
+	ID string
+	// Keep keeps a new conversation to resume later.
+	Keep bool
+	// Resume continues the conversation ID, with this call's permissions.
+	Resume bool
 }
 
 // Runner executes an invocation and returns the combined output. On failure

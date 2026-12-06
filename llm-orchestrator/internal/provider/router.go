@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -64,6 +66,20 @@ type Request struct {
 	Prefer ID
 	// OnEvent receives the agent's actions while it runs; see Invocation.
 	OnEvent func(Event)
+	// KeepSession keeps the call's conversation (CLIs with Caps.Sessions) so
+	// a later call can resume it; Response.SessionID names it.
+	KeepSession bool
+	// Session is a kept conversation to resume. It is resumed only by the
+	// provider that kept it, with ResumePrompt (the prompt without what the
+	// conversation already holds); any other provider starts over with Prompt.
+	Session      *SessionRef
+	ResumePrompt string
+}
+
+// SessionRef names a conversation a provider kept.
+type SessionRef struct {
+	Provider ID     `json:"provider"`
+	ID       string `json:"id"`
 }
 
 // Response is the result of a successful task.
@@ -79,6 +95,10 @@ type Response struct {
 	Usage *Usage
 	// TurnLimited marks partial work: the agent ran out of turns.
 	TurnLimited bool
+	// SessionID is the conversation kept by a KeepSession call; Resumed says
+	// it continued Request.Session rather than starting over.
+	SessionID string
+	Resumed   bool
 }
 
 // State is the public snapshot of a provider.
@@ -388,7 +408,7 @@ func (r *Router) Restore(id ID) error {
 // quota errors and waiting when every provider is cooling down. An agent that
 // ran out of turns returns its partial response together with ErrTurnLimit.
 func (r *Router) Execute(ctx context.Context, req Request, logf Logf) (*Response, error) {
-	handoff, warned := false, false
+	handoff, warned, noResume := false, false, false
 	var announced time.Time
 	for {
 		if err := ctx.Err(); err != nil {
@@ -441,6 +461,15 @@ func (r *Router) Execute(ctx context.Context, req Request, logf Logf) (*Response
 			}
 			inv.Effort = "low"
 		}
+		if req.KeepSession && p.cli.Caps.Sessions {
+			inv.Session = Session{ID: newSessionID(), Keep: true}
+			if s := req.Session; s != nil && s.Provider == p.cli.ID && s.ID != "" && !noResume && !handoff {
+				inv.Session = Session{ID: s.ID, Resume: true}
+				if req.ResumePrompt != "" {
+					inv.Prompt = req.ResumePrompt
+				}
+			}
+		}
 		if handoff {
 			inv.Prompt += "\n\n[HAND-OFF] Uma tentativa anterior desta tarefa foi interrompida por limite de uso. " +
 				"Verifique o estado atual dos arquivos e continue de onde ele parou."
@@ -483,6 +512,9 @@ func (r *Router) Execute(ctx context.Context, req Request, logf Logf) (*Response
 			Usage:       res.Usage,
 			TurnLimited: res.TurnLimit,
 		}
+		if inv.Session.Keep || inv.Session.Resume {
+			resp.SessionID, resp.Resumed = cmp.Or(res.SessionID, inv.Session.ID), inv.Session.Resume
+		}
 		if res.TurnLimit && ctx.Err() == nil {
 			// Not retried nor failed over: another attempt would hit the same limit.
 			return resp, ErrTurnLimit
@@ -493,8 +525,16 @@ func (r *Router) Execute(ctx context.Context, req Request, logf Logf) (*Response
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		quota := ParseQuotaError(p.cli.Name, out+"\n"+err.Error(), r.now())
+		if inv.Session.Resume && quota == nil {
+			// The kept conversation may be gone (cleaned up, another machine):
+			// start over once, with the whole prompt.
+			logf(slog.LevelWarn, "%s não retomou a sessão da US (%v); recomeçando com o contexto completo.", p.cli.Name, err)
+			noResume = true
+			continue
+		}
 
-		if qErr := ParseQuotaError(p.cli.Name, out+"\n"+err.Error(), r.now()); qErr != nil {
+		if qErr := quota; qErr != nil {
 			r.mu.Lock()
 			p.resetAt = qErr.ResetAt
 			r.mu.Unlock()
@@ -508,6 +548,15 @@ func (r *Router) Execute(ctx context.Context, req Request, logf Logf) (*Response
 		}
 		return nil, err
 	}
+}
+
+// newSessionID is a random UUID (v4), the form Claude's --session-id takes.
+func newSessionID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func (r *Router) failoverEnabled() bool {

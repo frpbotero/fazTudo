@@ -30,6 +30,9 @@ type Capabilities struct {
 	TokenUsage bool `json:"token_usage"`
 	// MaxTurns: the agent's turns can be bounded.
 	MaxTurns bool `json:"max_turns"`
+	// Sessions: a conversation can be kept and resumed by id, so a later call
+	// starts where the earlier one stopped instead of from nothing.
+	Sessions bool `json:"sessions"`
 	// Cancel: stopping a run kills the CLI and every process it started.
 	Cancel bool `json:"cancel"`
 	// Isolation says how the restrictions are enforced.
