@@ -15,7 +15,7 @@ import (
 
 // assumeDecisions adopts the recommended option of each decision, records
 // it beside the user's answers and tells the user to review it.
-func (o *Orchestrator) assumeDecisions(st *storyState, decisions []PendingDecision) {
+func (o *Orchestrator) assumeDecisions(st *storyState, decisions []PendingDecision, why string) {
 	adopted := assume(decisions, time.Now())
 	o.updateStory(st.si, func(sr *StoryRun) { sr.Answers = append(sr.Answers, adopted...) })
 	st.sc.Answers = append(st.sc.Answers, adopted...)
@@ -23,8 +23,8 @@ func (o *Orchestrator) assumeDecisions(st *storyState, decisions []PendingDecisi
 	for _, d := range adopted {
 		parts = append(parts, d.Question+" → "+d.Answer)
 	}
-	o.logf(LevelWarn, "Passo 0 de %s levantou %d decisão(ões) depois das respostas; adotada a opção recomendada de cada uma, para revisar na entrega: %s.",
-		st.sc.Story.Title, len(adopted), strings.Join(parts, " · "))
+	o.logf(LevelWarn, "Passo 0 de %s levantou %d decisão(ões) %s; adotada a opção recomendada de cada uma, para revisar na entrega: %s.",
+		st.sc.Story.Title, len(adopted), why, strings.Join(parts, " · "))
 }
 
 // waitForDecisions stops the story on the product decisions it leaves open.
@@ -43,7 +43,7 @@ func (o *Orchestrator) waitForDecisions(st *storyState, ref stepRef, decisions [
 
 // applyAssessment records the Passo 0 decision. It returns true when the
 // story ends here: already implemented (reuse) or blocked.
-func (o *Orchestrator) applyAssessment(st *storyState, ref stepRef, resp *provider.Response) bool {
+func (o *Orchestrator) applyAssessment(ss *session, st *storyState, ref stepRef, resp *provider.Response) bool {
 	a := parseAssessment(resp.Output)
 	r := readiness(a, o.storyRun(st.si).Answers)
 	kind, note := changeKind(a.Change, a.ChangeReason, st.sc.Story.Title+"\n"+st.sc.Story.Content)
@@ -56,12 +56,25 @@ func (o *Orchestrator) applyAssessment(st *storyState, ref stepRef, resp *provid
 		o.logf(LevelWarn, "Passo 0 de %s: %s.", st.sc.Story.Title, n)
 	}
 	reason := cmp.Or(r.Reason, "sem motivo informado")
-	if run := o.storyRun(st.si); len(r.Decisions) > 0 &&
-		(run.DecisionRound || slices.ContainsFunc(run.Answers, func(d PendingDecision) bool { return !d.Assumed })) {
-		// The user already answered a round, or the decision round already
-		// asked for this story: new questions are details, and asking again
-		// would keep the story from starting.
-		o.assumeDecisions(st, r.Decisions)
+	run := o.storyRun(st.si)
+	answered := run.DecisionRound || slices.ContainsFunc(run.Answers, func(d PendingDecision) bool { return !d.Assumed })
+	if len(r.Decisions) > 0 && (answered || ss.policy.AssumeDecisions()) {
+		// The policy never stops on a question; or the user already answered
+		// a round, or the decision round already asked for this story: new
+		// questions are details, and asking again would keep the story from
+		// starting.
+		why := "depois das respostas"
+		if !answered {
+			why = "em aberto (a política não para para perguntar)"
+		}
+		o.assumeDecisions(st, r.Decisions, why)
+		if r.Decision == DecisionBlock && ss.policy.AssumeDecisions() {
+			// The block came with the open questions it was waiting on: with
+			// them assumed, the story is built, and the reviews still judge it.
+			r.Decision = DecisionImplement
+			r.Notes = append(r.Notes, "bloqueio do Passo 0 desfeito: vinha das decisões em aberto, agora assumidas")
+			o.logf(LevelWarn, "Passo 0 de %s: bloqueio desfeito, pois vinha das decisões em aberto, agora assumidas.", st.sc.Story.Title)
+		}
 		r.Decisions = nil
 		o.updateStory(st.si, func(sr *StoryRun) { rr := r; sr.Readiness = &rr })
 	}
