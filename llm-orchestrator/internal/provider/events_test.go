@@ -59,6 +59,17 @@ func TestClaudeStreamKeepsPlainErrors(t *testing.T) {
 	}
 }
 
+// Paths inside the repository are shown relative to it.
+func TestEventsShowPathsRelativeToTheRepository(t *testing.T) {
+	var got []Event
+	var kept bytes.Buffer
+	w := &lineWriter{dst: &kept, stream: codexStream, workDir: "/repo/", onEvent: func(e Event) { got = append(got, e) }}
+	w.Write([]byte(`{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"/repo/src/a.go"},{"path":"/elsewhere/b.go"}]}}` + "\n"))
+	if len(got) != 2 || got[0].Target != "src/a.go" || got[1].Target != "/elsewhere/b.go" {
+		t.Errorf("events = %+v", got)
+	}
+}
+
 func TestCodexStreamEvents(t *testing.T) {
 	out := `{"type":"thread.started","thread_id":"t1"}
 {"type":"item.started","item":{"id":"1","type":"command_execution","command":"bash -lc 'rg -n Foo internal'","status":"in_progress"}}

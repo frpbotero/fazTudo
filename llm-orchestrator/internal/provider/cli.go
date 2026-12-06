@@ -387,7 +387,7 @@ func (r ExecRunner) Run(ctx context.Context, inv Invocation) (string, error) {
 	}
 	var lines *lineWriter
 	if inv.CLI.Stream != nil {
-		lines = &lineWriter{dst: &stdout, stream: inv.CLI.Stream, onEvent: inv.OnEvent}
+		lines = &lineWriter{dst: &stdout, stream: inv.CLI.Stream, onEvent: inv.OnEvent, workDir: inv.WorkDir}
 		cmd.Stdout = lines
 	}
 	cmd.Stderr = &buf

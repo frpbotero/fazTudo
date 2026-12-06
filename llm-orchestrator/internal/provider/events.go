@@ -36,6 +36,8 @@ type lineWriter struct {
 	pending []byte
 	stream  func(line []byte) ([]Event, bool)
 	onEvent func(Event)
+	// workDir is cut from the events' paths: the repository is implied.
+	workDir string
 }
 
 func (w *lineWriter) Write(p []byte) (int, error) {
@@ -66,6 +68,9 @@ func (w *lineWriter) line(l []byte) {
 	}
 	if w.onEvent != nil {
 		for _, ev := range evs {
+			if w.workDir != "" {
+				ev.Target = strings.ReplaceAll(ev.Target, strings.TrimSuffix(w.workDir, "/")+"/", "")
+			}
 			w.onEvent(ev)
 		}
 	}
