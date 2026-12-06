@@ -42,7 +42,7 @@ func (o *Orchestrator) markRunning(ref stepRef, started time.Time) {
 // run out or ctx is canceled.
 func (o *Orchestrator) executeRetrying(ctx context.Context, ref stepRef, req provider.Request) (*provider.Response, error) {
 	req = o.limited(req)
-	prompt := req.Prompt
+	prompt, resumePrompt := req.Prompt, req.ResumePrompt
 	for attempt := 1; ; attempt++ {
 		resp, err := o.callAgent(ctx, ref, req, attempt)
 		if errors.Is(err, provider.ErrTurnLimit) {
@@ -64,6 +64,9 @@ func (o *Orchestrator) executeRetrying(ctx context.Context, ref stepRef, req pro
 		case <-time.After(wait):
 		}
 		req.Prompt = prompt + resumeNote
+		if resumePrompt != "" {
+			req.ResumePrompt = resumePrompt + resumeNote
+		}
 	}
 }
 

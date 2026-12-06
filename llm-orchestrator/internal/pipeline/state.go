@@ -170,8 +170,12 @@ type StoryRun struct {
 	Plan            *Plan       `json:"plan,omitempty"`
 	// FastPath marks a trivial story running without specification nor
 	// architect (see fastpath.go).
-	FastPath bool   `json:"fast_path,omitempty"`
-	Branch   string `json:"branch,omitempty"`
+	FastPath bool `json:"fast_path,omitempty"`
+	// Session is the agent conversation the story's sequential stages share
+	// and SessionSeen the steps whose output it holds (see session.go).
+	Session     *provider.SessionRef `json:"session,omitempty"`
+	SessionSeen []string             `json:"session_seen,omitempty"`
+	Branch      string               `json:"branch,omitempty"`
 	// Wave is the 1-based group of stories developed in parallel; DependsOn
 	// lists the stories it waits for, as the dependency analysis found them.
 	Wave      int      `json:"wave,omitempty"`

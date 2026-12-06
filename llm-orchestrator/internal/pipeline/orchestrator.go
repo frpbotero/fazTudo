@@ -1019,6 +1019,10 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 	if startAt > 0 {
 		// A resumed story keeps the path Passo 0 put it on.
 		st.fast = o.storyRun(st.si).FastPath
+	} else {
+		// A story starting over must not resume a conversation about code
+		// that is no longer there.
+		o.updateStory(st.si, func(r *StoryRun) { r.Session, r.SessionSeen = nil, nil })
 	}
 	o.planAudit(ss, st)
 	o.assessStoryRisk(ss, st, nil)
@@ -1090,15 +1094,23 @@ func (o *Orchestrator) developStoryFrom(ctx context.Context, ss *session, st *st
 		case stage.Implementer && ss.policy.Candidates > 1 && canIsolate(ss):
 			resp, ok = o.runCandidates(ctx, ss, st, stage, ref)
 		default:
-			resp, ok = o.runStage(ctx, ref, provider.Request{
+			sc := o.stageContext(ss, st, stage)
+			req := provider.Request{
 				Role:     stage.Role,
 				System:   stage.System,
-				Prompt:   buildPrompt(stage, o.stageContext(ss, st, stage), ss.report, o.stepsBefore(ref)),
+				Prompt:   buildPrompt(stage, sc, ss.report, o.stepsBefore(ref)),
 				Tier:     stage.Tier,
 				WorkDir:  ss.repo,
 				ReadOnly: stage.ReadOnly,
 				Prefer:   reviewProvider(ss, stage),
-			})
+			}
+			if chainStage(stage) {
+				o.withSession(ss, st, &req, buildResumePrompt(stage, sc, o.stepsBefore(ref), o.sessionSeen(st.si)))
+			}
+			resp, ok = o.runStage(ctx, ref, req)
+			if ok && req.KeepSession {
+				o.keepSession(st, ref.id, resp)
+			}
 		}
 		if !ok || !o.afterAgent(ctx, ss, st, ref) {
 			return false

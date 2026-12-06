@@ -163,13 +163,23 @@ func (o *Orchestrator) enforceGate(ctx context.Context, ss *session, st *storySt
 		var done []Step
 		for _, f := range fixes {
 			ref := stepRef{st.si, f.step.ID}
-			fixResp, ok := o.runStage(ctx, ref, provider.Request{
+			brief := repairBrief(f.step.Issues, o.causes(st.si))
+			req := provider.Request{
 				Role:    f.stage.Role,
 				System:  f.stage.System,
-				Prompt:  buildFixPrompt(o.texts.fixTask, gate, st.sc, ss.report, st.planText, ev.report, repairBrief(f.step.Issues, o.causes(st.si)), f.step.Issues, round),
+				Prompt:  buildFixPrompt(o.texts.fixTask, gate, st.sc, ss.report, st.planText, ev.report, brief, f.step.Issues, round),
 				Tier:    fixTier(f.stage, tier),
 				WorkDir: ss.repo,
-			})
+			}
+			if seen := o.sessionSeen(st.si); slices.Contains(seen, f.stage.ID) {
+				// The implementer that built the story fixes it in its own conversation.
+				planSeen := slices.ContainsFunc(seen, func(id string) bool { s, ok := o.lookupStage(id); return ok && s.Planner })
+				o.withSession(ss, st, &req, buildFixResumePrompt(o.texts.fixTask, gate, st.sc, st.planText, planSeen, ev.report, brief, f.step.Issues, round))
+			}
+			fixResp, ok := o.runStage(ctx, ref, req)
+			if ok && req.KeepSession {
+				o.keepSession(st, ref.id, fixResp)
+			}
 			if !ok || !o.afterAgent(ctx, ss, st, ref) {
 				return false
 			}

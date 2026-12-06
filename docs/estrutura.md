@@ -22,6 +22,7 @@ pipeline sem precisar ler tudo.
 | `promotion.go`, `reconcile.go`, `review_scm.go` | o que entra na base, por repositório, e o PR |
 | `sequence.go`, `streams.go`, `candidates.go` | ondas de US, frentes paralelas e best-of-N |
 | `change.go`, `acceptance.go`, `specialties.go`, `perfcheck.go` | a prova de cada tipo de mudança, QA funcional, especialidades e desempenho |
+| `session.go` | conversa única das etapas sequenciais da US e os prompts de retomada |
 | `fastpath.go` | via rápida: quando uma US trivial pula especificação e arquiteto, e quando o diff desfaz isso |
 | `risk.go`, `readiness.go`, `baseline.go`, `needs.go` | risco, prontidão, linha de base e o motivo de cada etapa |
 | `manifest.go`, `journal.go`, `delivery.go`, `metrics.go`, `provenance.go` | manifesto e retomada, persistência, pacote de entrega, métricas e rastreio por chamada |
