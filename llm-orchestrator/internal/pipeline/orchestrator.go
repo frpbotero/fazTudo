@@ -296,7 +296,9 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 	o.last = opts
 	o.isJournalOwner = true
 	done := o.done
+	artifacts := o.artifactRootLocked()
 	o.mu.Unlock()
+	clearArtifacts(artifacts)
 
 	mode := "execução real"
 	if opts.DryRun {

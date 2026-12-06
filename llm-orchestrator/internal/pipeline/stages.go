@@ -523,6 +523,20 @@ const maxArtifactBytes = 4_000
 // maxChangedListed bounds the changed files a gate's prompt lists.
 const maxChangedListed = 60
 
+// clipStep clips an earlier step's output to the budget; when it is cut and
+// its full text is on disk, the agent is told where to read the rest.
+func (sc storyContext) clipStep(s Step) string {
+	out := strings.TrimSpace(s.Output)
+	if len(out) <= sc.artifactBytes() || sc.ArtifactPath == nil {
+		return clip(out, sc.artifactBytes())
+	}
+	path := sc.ArtifactPath(s.ID)
+	if path == "" {
+		return clip(out, sc.artifactBytes())
+	}
+	return clip(out, sc.artifactBytes()) + fmt.Sprintf(" Íntegra em `%s`: leia só se precisar do restante.", path)
+}
+
 func (sc storyContext) artifactBytes() int {
 	if sc.ArtifactBytes > 0 {
 		return sc.ArtifactBytes
@@ -623,6 +637,9 @@ type storyContext struct {
 	// Answers are the user's answers to the product decisions the story left
 	// open; they come after the story, which stays as written.
 	Answers []PendingDecision
+	// ArtifactPath finds the saved full output of an earlier step, "" when
+	// there is none; a clipped output then points at it.
+	ArtifactPath func(stepID string) string
 }
 
 // Parallel stories share the machine: each gets its own port range so their
@@ -677,7 +694,7 @@ func buildPrompt(stage Stage, sc storyContext, discovery *workspace.Report, prev
 	if previous = stageInputs(stage, previous); len(previous) > 0 {
 		b.WriteString("## Etapas anteriores\n\n")
 		for _, s := range previous {
-			fmt.Fprintf(&b, "### %s (%s)\n\n%s\n\n", s.Title, s.Role, clip(strings.TrimSpace(s.Output), sc.artifactBytes()))
+			fmt.Fprintf(&b, "### %s (%s)\n\n%s\n\n", s.Title, s.Role, sc.clipStep(s))
 		}
 	}
 	writeChanged(&b, sc.Changed)
@@ -904,7 +921,7 @@ func buildVerifyPrompt(task string, gate Stage, sc storyContext, discovery *work
 	writeIssues(&b, issues)
 	b.WriteString("\n## Correções aplicadas\n\n")
 	for _, f := range fixes {
-		fmt.Fprintf(&b, "### %s\n\n%s\n\n", f.Title, clip(strings.TrimSpace(f.Output), sc.artifactBytes()))
+		fmt.Fprintf(&b, "### %s\n\n%s\n\n", f.Title, sc.clipStep(f))
 	}
 	writeChanged(&b, sc.Changed)
 	b.WriteString(sc.Evidence)
