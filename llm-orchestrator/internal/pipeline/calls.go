@@ -174,7 +174,11 @@ func (o *Orchestrator) finish(result Result, level, msg string) {
 	o.mu.Unlock()
 	o.captureHeads()
 	o.writePendencies(o.Snapshot())
-	o.writeDelivery(o.Snapshot())
+	run := o.Snapshot()
+	o.writeDelivery(run)
+	if rate := run.Rate; rate != nil {
+		msg = joinNonEmpty(msg, " ", "Taxa de entrega: "+rate.Summary+".")
+	}
 	o.logf(level, "%s", msg)
 	o.logger.Info("pipeline finished", "result", result)
 }

@@ -150,6 +150,13 @@ type StoryRun struct {
 	// included. Runs is how many runs it went through.
 	UsageAll *RunUsage `json:"usage_all,omitempty"`
 	Runs     int       `json:"runs,omitempty"`
+	// LastCause is the cause bucket the story's previous run on this
+	// repository ended with, out of the base, and CauseStreak how many
+	// consecutive earlier runs ended with it; RerunWarning is the warning
+	// they raised when this run started (see rate.go).
+	LastCause    string `json:"last_cause,omitempty"`
+	CauseStreak  int    `json:"cause_streak,omitempty"`
+	RerunWarning string `json:"rerun_warning,omitempty"`
 	// Reproduction is a bug fix's proof that its tests fail before the fix.
 	Reproduction *Reproduction `json:"reproduction,omitempty"`
 	// Acceptance is the functional QA's judgment of each scenario.
@@ -225,6 +232,9 @@ type Run struct {
 	Stack *Stack `json:"stack,omitempty"`
 	// Delivery is where the run's delivery package was written.
 	Delivery *Delivery `json:"delivery,omitempty"`
+	// Rate is how many stories reached the base and why the others did not;
+	// computed by Snapshot once a story run ends.
+	Rate *DeliveryRate `json:"rate,omitempty"`
 	// Usage is what the run spent, as observed; PrepUsage the part no story
 	// owns (discovery and the dependency analysis).
 	Usage     *RunUsage `json:"usage,omitempty"`

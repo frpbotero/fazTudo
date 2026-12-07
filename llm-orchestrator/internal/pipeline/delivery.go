@@ -75,7 +75,12 @@ func (o *Orchestrator) writeDelivery(run Run) {
 	if run.DryRun {
 		index.WriteString("- **Simulação**: nenhum comando nem modelo rodou; nada aqui é evidência.\n")
 	}
-	index.WriteString("- A evidência abaixo complementa os checks do CI; não é garantia por si só.\n\n## US\n\n")
+	index.WriteString("- A evidência abaixo complementa os checks do CI; não é garantia por si só.\n\n")
+	rate := runRate(run)
+	if rate != nil {
+		writeRate(&index, *rate)
+	}
+	index.WriteString("## US\n\n")
 	for i, st := range run.Stories {
 		name := deliveryName(cmp.Or(st.ID, fmt.Sprintf("US-%d", i+1)))
 		write(name+".md", renderStoryDelivery(run, st))
@@ -87,8 +92,9 @@ func (o *Orchestrator) writeDelivery(run Run) {
 				write(name+".diff", diff)
 			}
 		}
-		fmt.Fprintf(&index, "- [%s](%s.md): %s, validação %s, integração %s\n", cmp.Or(st.Title, st.ID), name, st.Status,
-			cmpValidation(st.Validation).Label(), cmp.Or(string(st.Integration), "não integrada"))
+		outcome, cause := storyOutcome(st)
+		fmt.Fprintf(&index, "- [%s](%s.md): %s, validação %s, integração %s; resultado %s\n", cmp.Or(st.Title, st.ID), name, st.Status,
+			cmpValidation(st.Validation).Label(), cmp.Or(string(st.Integration), "não integrada"), withReason(outcome, cause))
 	}
 	if len(run.Promotions) > 0 {
 		index.WriteString("\n## Conjuntos integrados\n\n")
@@ -99,10 +105,11 @@ func (o *Orchestrator) writeDelivery(run Run) {
 		}
 	}
 	if data, err := redactedJSON(struct {
-		RunID   string         `json:"run_id"`
-		Usage   *RunUsage      `json:"usage,omitempty"`
-		Stories []StoryMetrics `json:"stories"`
-	}{run.ID, run.Usage, run.Metrics()}); err == nil {
+		RunID    string         `json:"run_id"`
+		Usage    *RunUsage      `json:"usage,omitempty"`
+		Delivery *DeliveryRate  `json:"delivery,omitempty"`
+		Stories  []StoryMetrics `json:"stories"`
+	}{run.ID, run.Usage, rate, run.Metrics()}); err == nil {
 		save("metrics.json", data)
 	}
 	index.WriteString("\n## Métricas\n\n| US | Duração | Fila | Agentes | Verificação | Integração | Rodadas de correção | Pendências | Tokens | Revisão humana |\n|---|---|---|---|---|---|---|---|---|---|\n")
@@ -121,6 +128,22 @@ func (o *Orchestrator) writeDelivery(run Run) {
 	o.notify()
 	o.pruneDeliveries(root, o.ws.Policy().DeliveryRetention)
 	o.logf(LevelInfo, "Pacote de entrega gravado em %s.", out)
+}
+
+// writeRate is the package's "Taxa de entrega" section: the one-line summary,
+// then each story out of the base with its cause.
+func writeRate(b *strings.Builder, r DeliveryRate) {
+	fmt.Fprintf(b, "## Taxa de entrega\n\n%s\n", r.Summary)
+	var out []string
+	for _, s := range r.Stories {
+		if s.Cause != "" {
+			out = append(out, fmt.Sprintf("- %s: %s por %s\n", s.Story, s.Outcome, s.Cause))
+		}
+	}
+	if len(out) > 0 {
+		b.WriteString("\n" + strings.Join(out, ""))
+	}
+	b.WriteString("\n")
 }
 
 // pruneDeliveries keeps the newest keep packages of a repository.
