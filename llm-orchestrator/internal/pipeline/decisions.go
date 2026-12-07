@@ -151,5 +151,6 @@ func (o *Orchestrator) resetStoryLocked(i int) {
 		ID: r.ID, Title: r.Title, Status: StepPending, Steps: o.freshSteps(),
 		Wave: r.Wave, DependsOn: r.DependsOn, Answers: r.Answers, DecisionRound: r.DecisionRound,
 		Usage: r.Usage, UsageAll: r.UsageAll, Runs: r.Runs,
+		LastCause: r.LastCause, CauseStreak: r.CauseStreak, RerunWarning: r.RerunWarning,
 	}
 }

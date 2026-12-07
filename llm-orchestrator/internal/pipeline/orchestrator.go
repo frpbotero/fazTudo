@@ -189,6 +189,9 @@ func (o *Orchestrator) Snapshot() Run {
 	}
 	r.Integrations = slices.Clone(o.run.Integrations)
 	r.Resume = o.resumePointLocked()
+	// Derived, never stored state: a journal saved before the rate existed
+	// shows it too.
+	r.Rate = runRate(r)
 	return r
 }
 
@@ -268,6 +271,16 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	o.cancel = cancel
 	o.done = make(chan struct{})
+	// The repository's last run, still in memory or loaded from its journal,
+	// tells how each story ended before.
+	previous := map[string]StoryRun{}
+	if o.run.Repository == repo && o.run.Kind == "" && !o.run.DryRun && !opts.DryRun {
+		for _, st := range o.run.Stories {
+			if st.ID != "" {
+				previous[st.ID] = st
+			}
+		}
+	}
 	runs := make([]StoryRun, len(opts.Stories))
 	for i, st := range opts.Stories {
 		runs[i] = StoryRun{ID: st.ID, Title: st.Title, Status: StepPending, Steps: o.freshSteps()}
@@ -276,6 +289,10 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 			runs[i].UsageAll, runs[i].Runs = &usage, len(p.runs)
 		}
 		runs[i].Runs++
+		if prev, ok := previous[st.ID]; ok {
+			carryHistory(&runs[i], prev)
+		}
+		runs[i].RerunWarning = rerunWarning(runs[i])
 	}
 	o.run = Run{
 		Running:    true,

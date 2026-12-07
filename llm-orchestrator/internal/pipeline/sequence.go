@@ -359,6 +359,10 @@ func (o *Orchestrator) storyTask(ss *session, opts StartOptions, si int, resume 
 	if total := len(opts.Stories); total > 1 {
 		o.logf(LevelInfo, "Iniciando %s (%d de %d).", opts.Stories[si].Title, si+1, total)
 	}
+	if warning := o.storyRun(si).RerunWarning; warning != "" {
+		// Before any agent spends: the earlier runs stopped on the same cause.
+		o.logf(LevelWarn, "%s", warning)
+	}
 	st = &storyState{
 		si: si, started: started, sc: o.newStoryContext(si, opts, ss),
 		plan: fullPlan(o.stages, "default"),

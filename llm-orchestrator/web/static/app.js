@@ -1496,7 +1496,9 @@ Critérios de aceitação:
     const kept = out ? ` ${out} fora da branch base.` : '';
     const v = VALIDATION[run.validation];
     const validation = v ? ` Validação ${v.short}${run.dry_run ? ' (simulação)' : ''}.` : '';
-    return `Concluída${esc(took)}: ${delivered} de ${list.length} US entregue${list.length === 1 ? '' : 's'}${pending ? `, ${pending} com pendências` : ''}.${validation}${kept}`;
+    // The base's point of view: how many reached it and why the rest did not.
+    const rate = run.rate?.summary ? ` Entrega: ${esc(run.rate.summary)}.` : '';
+    return `Concluída${esc(took)}: ${delivered} de ${list.length} US entregue${list.length === 1 ? '' : 's'}${pending ? `, ${pending} com pendências` : ''}.${validation}${kept}${rate}`;
   }
 
   function cleanupFinding(run) {
@@ -1829,6 +1831,7 @@ Critérios de aceitação:
       <h2 id="storyTitle">${esc(st.title || 'User Story')}</h2>
       <div class="story-meta">${meta}</div>
       ${st.status === 'skipped' && st.integration_note ? `<p class="note">Bloqueada: ${esc(st.integration_note)}</p>` : ''}
+      ${st.rerun_warning ? `<p class="note" data-tone="warn">${pill({ label: 'Reexecução repetida', tone: 'warn' })} ${esc(st.rerun_warning)}</p>` : ''}
       ${renderStoryUsage(st)}
       ${renderReadiness(st, si, run.running)}
       ${renderPlan(st.plan, st.steps || [], `plan:${si}`)}
