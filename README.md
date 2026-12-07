@@ -62,7 +62,8 @@ Pontos que valem saber:
   recebe exatamente o que corrigir e o portão roda de novo. Depois de algumas rodadas sem aprovação, a
   US segue como *Com pendências* e a execução continua. Nunca trava por um problema teimoso.
   Resposta sem veredito válido não aprova: a US fica com validação *inconclusiva*, mostrada à parte
-  do resultado da execução.
+  do resultado da execução. Inconclusiva não é reprovada: com os comandos verdes, a US vai para a
+  pilha de revisão (`reservations`), não para a base, e as dependentes seguem sobre ela.
 - **Git por US.** Cada US ganha uma branch `faztudo/<us>-<data>` e cada etapa vira um commit, com o
   diff visível no painel. O trabalho só entra na sua branch base por merge ao fim da onda, e só
   depois de aprovado e de os comandos do projeto passarem no conjunto integrado. O que não passa

@@ -28,6 +28,7 @@ func TestDiagnosisNamesTheGapsInTheConfiguration(t *testing.T) {
 	writeFile(t, repo, "api/src/database/migrations/001-inicial.ts", "export class Inicial {}\n")
 	policy := workspace.DefaultPolicy()
 	policy.Git = false
+	policy.Reservations = workspace.ReservationsBlock // chosen: the doctor says what it costs
 	checks := []quality.Command{
 		{Name: "lint", Run: "npm run lint"},
 		{Name: "api: test:e2e", Run: "cd api && npm run test:e2e"},
@@ -60,7 +61,7 @@ func TestDiagnosisNamesTheGapsInTheConfiguration(t *testing.T) {
 	policy.EnvSetup = []quality.Command{{Name: "subir", Run: "docker compose up -d"}}
 	policy.EnvReset = []quality.Command{{Name: "limpar", Run: "make db-reset"}}
 	policy.MigrationChecks = []quality.Command{{Name: "aplicar", Run: "npm run migration:run"}}
-	policy.Reservations = workspace.ReservationsStack
+	policy.Reservations = "" // the default stacks
 	checks = []quality.Command{
 		{Name: "lint", Run: "npm run lint"},
 		{Name: "api: test", Run: "cd api && npm test -- --json --outputFile=r.json", Report: &quality.ReportSpec{Format: quality.ReportJest, Path: "r.json"}},
@@ -165,6 +166,7 @@ func TestDiagnosisFindsPackagesWithoutDependencies(t *testing.T) {
 	writeFile(t, repo, "docs/package.json", `{"devDependencies":{"vitepress":"1"}}`) // no command runs there
 	policy := workspace.DefaultPolicy()
 	policy.Git = false
+	policy.Reservations = workspace.ReservationsBlock // chosen: the doctor says what it costs
 	checks := []quality.Command{{Name: "api: lint", Run: "cd api && npm run lint"}, {Name: "web: build", Run: "cd web && npm run build"}}
 
 	var d Diagnosis

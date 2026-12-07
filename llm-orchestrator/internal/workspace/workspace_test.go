@@ -309,6 +309,43 @@ func TestPolicySessions(t *testing.T) {
 	}
 }
 
+func TestPolicyReservationsDefaultToStack(t *testing.T) {
+	if def := DefaultPolicy(); def.Reservations != "" || !def.StackReservations() {
+		t.Errorf("the stack is the default: %q", def.Reservations)
+	}
+	// A policy saved before the default changed has no field: it stacks.
+	var old Policy
+	if err := json.Unmarshal([]byte(`{"git": true}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if !old.Normalize().StackReservations() {
+		t.Error("a saved policy without reservations takes the new default")
+	}
+	m, _ := NewManager(t.TempDir())
+	p := m.Policy()
+	p.Reservations = " Stack "
+	if saved, err := m.SetPolicy(p); err != nil || saved.Reservations != "" || !saved.StackReservations() {
+		t.Errorf("stack is the default, stored empty: %q %v", saved.Reservations, err)
+	}
+	p.Reservations = "BLOCK"
+	if saved, err := m.SetPolicy(p); err != nil || saved.Reservations != ReservationsBlock || saved.StackReservations() {
+		t.Errorf("an explicit block must be kept: %q %v", saved.Reservations, err)
+	}
+	if m.Policy().StackReservations() {
+		t.Error("the manager must keep the explicit block")
+	}
+	p.Reservations = ""
+	p.SCM = SCMPolicy{Mode: SCMPullRequest}
+	if saved, err := m.SetPolicy(p); err != nil || saved.StackReservations() {
+		t.Errorf("pull request mode keeps its own review path: %v", err)
+	}
+	p.SCM = SCMPolicy{}
+	p.Reservations = "talvez"
+	if _, err := m.SetPolicy(p); err == nil {
+		t.Error("unknown reservations accepted")
+	}
+}
+
 func TestPolicyFlowNormalization(t *testing.T) {
 	p := DefaultPolicy()
 	p.Flow, p.DisabledStages = FlowCustom, []string{"docs", "arch", "bogus", "docs"}

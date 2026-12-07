@@ -125,11 +125,15 @@ type Policy struct {
 	// (the baseline that tells new failures from preexisting ones).
 	SkipBaseline bool `json:"skip_baseline,omitempty"`
 	// Reservations says what happens to a story whose executable evidence
-	// all passed but a review left open issues ("aprovada com ressalvas"):
-	// ReservationsBlock (default) keeps it out of the base, like a rejected
-	// one; ReservationsStack merges it into a review stack, a FazTudo branch
-	// the following stories build on, so they go on while a person reviews.
-	// The real base receives nothing after the stack opens.
+	// all passed but a review left open issues ("aprovada com ressalvas") or
+	// whose validation was inconclusive (nothing failed, something lacked a
+	// verdict): ReservationsStack (default, also when empty) merges it into
+	// a review stack, a FazTudo branch the following stories build on, so
+	// they go on while a person reviews; ReservationsBlock keeps it out of
+	// the base, like a rejected one, and its dependents do not run. The real
+	// base receives nothing after the stack opens. Stack is the default
+	// because blocking took every dependent of one doubtful story out of the
+	// run, while the stack only defers the base until a person reviews.
 	Reservations string `json:"reservations,omitempty"`
 	// EnvSetup are the commands that bring up what the project commands
 	// need (containers, services); they run once, before the first story.
@@ -198,10 +202,11 @@ const (
 	ReservationsStack = "stack"
 )
 
-// StackReservations reports whether stories approved with reservations go
-// to a review stack. Pull request mode keeps its own review path.
+// StackReservations reports whether stories approved with reservations, or
+// with an inconclusive validation, go to a review stack. Only an explicit
+// "block" turns it off; pull request mode keeps its own review path.
 func (p Policy) StackReservations() bool {
-	return p.Reservations == ReservationsStack && p.SCM.Mode != SCMPullRequest
+	return p.Reservations != ReservationsBlock && p.SCM.Mode != SCMPullRequest
 }
 
 // DefaultEphemeralStacks match the usual name of an isolated E2E stack.
@@ -325,8 +330,11 @@ func (p Policy) Normalize() Policy {
 	if p.Decisions == DecisionsAsk {
 		p.Decisions = ""
 	}
+	// Empty means the default (stack), so only an explicit block is kept:
+	// a policy saved before stack became the default had no field and
+	// takes the new default.
 	p.Reservations = strings.ToLower(strings.TrimSpace(p.Reservations))
-	if p.Reservations == ReservationsBlock {
+	if p.Reservations == ReservationsStack {
 		p.Reservations = ""
 	}
 	if len(p.MigrationChecks) == 0 {

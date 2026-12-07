@@ -134,10 +134,12 @@ func diagnoseConfig(d *Diagnosis, repo string, policy workspace.Policy, checks [
 			"env_reset está vazio: uma US que fique fora da base pode deixar migrations ou dados no banco de teste, e a seguinte falha na linha de base.",
 			"Configure env_reset com o comando que recria o banco de teste.")
 	}
-	if policy.Reservations == "" {
+	// Stack is the default: only a block the user chose keeps a doubtful
+	// story, and every story depending on it, out of the run.
+	if policy.Reservations == workspace.ReservationsBlock {
 		d.add(DiagnosisWarn, "Uma US reprovada só na revisão para as que dependem dela",
-			"reservations está em block: com todos os comandos verdes e uma revisão aberta, a US fica fora da base e as dependentes não rodam.",
-			`Use "reservations": "stack" para levá-la a uma pilha de revisão e seguir com as dependentes.`)
+			"reservations está em block: com todos os comandos verdes e uma revisão aberta ou uma validação inconclusiva, a US fica fora da base e as dependentes não rodam.",
+			`Remova "reservations" ou use "stack" (o padrão) para levá-la a uma pilha de revisão e seguir com as dependentes.`)
 	}
 }
 

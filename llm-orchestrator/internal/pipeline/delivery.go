@@ -92,9 +92,14 @@ func (o *Orchestrator) writeDelivery(run Run) {
 				write(name+".diff", diff)
 			}
 		}
+		integration := cmp.Or(string(st.Integration), "não integrada")
+		if st.Integration == IntegrationStacked {
+			// Not in the base: the index says it awaits a person's review.
+			integration = joinNonEmpty(integration, ": ", st.IntegrationNote)
+		}
 		outcome, cause := storyOutcome(st)
 		fmt.Fprintf(&index, "- [%s](%s.md): %s, validação %s, integração %s; resultado %s\n", cmp.Or(st.Title, st.ID), name, st.Status,
-			cmpValidation(st.Validation).Label(), cmp.Or(string(st.Integration), "não integrada"), withReason(outcome, cause))
+			cmpValidation(st.Validation).Label(), integration, withReason(outcome, cause))
 	}
 	if len(run.Promotions) > 0 {
 		index.WriteString("\n## Conjuntos integrados\n\n")

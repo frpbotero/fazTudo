@@ -701,10 +701,12 @@ func (o *Orchestrator) closeStory(ss *session, st *storyState, total int) {
 		if slices.ContainsFunc(r.Acceptance, func(a ScenarioResult) bool { return a.decides() && a.Status == ScenarioInvalidated }) {
 			r.Validation = worseValidation(r.Validation, ValidationInconclusive)
 		}
-		if ss.policy.StackReservations() && missingNote == "" && reservedOnly(r.Steps) &&
-			(r.Validation == ValidationFailed || r.Validation == ValidationInconclusive) {
-			// Commands, migrations and required stages all passed: what is
-			// left is a review's, for a person to settle.
+		if ss.policy.StackReservations() && reservedOnly(r.Steps) && r.Validation == ValidationFailed {
+			// Every executable gate passed and only a review failed: what is
+			// left is a review's, for a person to settle. An inconclusive
+			// story keeps its label, so the reason it goes to the stack
+			// stays visible (see stackable); a missing required stage is
+			// one more doubt for the same person, not a rejection.
 			r.Validation = ValidationReserved
 		}
 		if ss.policy.StackReservations() && r.Validation == ValidationPassed &&

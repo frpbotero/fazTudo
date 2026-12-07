@@ -87,7 +87,7 @@ func renderPendencies(run Run) string {
 		}
 		if st.Integration == IntegrationStacked {
 			// In the review stack, not in the base: a person reviews it.
-			if st.Validation == ValidationReserved {
+			if st.Validation == ValidationReserved || st.Validation == ValidationInconclusive {
 				count++
 			}
 			fmt.Fprintf(&b, "\n%s: %s; revise antes de levar à base.\n", upperFirst(cmp.Or(st.IntegrationNote, "na pilha de revisão")), cmpValidation(st.Validation).Label())
