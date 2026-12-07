@@ -33,7 +33,7 @@ func walk(root string, fn func(rel string, info fs.FileInfo)) {
 			return nil
 		}
 		if d.IsDir() {
-			if path != root && skipDirs[d.Name()] {
+			if path != root && (skipDirs[d.Name()] || isReportDir(path)) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -52,6 +52,14 @@ func walk(root string, fn func(rel string, info fs.FileInfo)) {
 		fn(filepath.ToSlash(rel), info)
 		return nil
 	})
+}
+
+// isReportDir matches ReportDir in any package folder. Only that folder is
+// skipped, not all of .faztudo: the project's skill complements live there
+// and the guard must keep seeing them.
+func isReportDir(path string) bool {
+	path = filepath.Clean(path)
+	return filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path)) == filepath.FromSlash(ReportDir)
 }
 
 // CodeFiles lists, sorted, the repository's code files outside dependencies,

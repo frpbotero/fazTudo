@@ -8,22 +8,28 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/workspace"
 )
 
 // installTimeout bounds one dependency install.
 const installTimeout = 10 * time.Minute
 
-// dependencyPaths lists the dependency folders a commit must leave out, for
-// every package of the checkout at dir. Links to the base's folders are not
-// covered by a "node_modules/" ignore rule, which only matches directories.
+// dependencyPaths lists the folders a commit must leave out, for every
+// package of the checkout at dir: the installed dependencies and the per-case
+// reports of the suggested checks, which are no one's change. Links to the
+// base's folders are not covered by a "node_modules/" ignore rule, which only
+// matches directories; the reports are left out even where the local exclude
+// file could not be written.
 func dependencyPaths(dir string, nested []string) []string {
 	var paths []string
 	for _, pkg := range quality.PackageDirs(dir, nested...) {
-		for _, name := range quality.DependencyDirs {
+		for _, name := range append(slices.Clone(quality.DependencyDirs), quality.ReportDir) {
 			if pkg == "." {
 				paths = append(paths, name)
 			} else {
@@ -32,6 +38,19 @@ func dependencyPaths(dir string, nested []string) []string {
 		}
 	}
 	return paths
+}
+
+// reportIgnore is the local exclude rule for the reports of every package.
+const reportIgnore = "**/" + quality.ReportDir + "/"
+
+// ignoreReports keeps the suggested checks' reports out of git in repo and
+// in the repositories nested in it. A repository's exclude file serves all
+// its worktrees, so git never offers a story's report as a change, nor a
+// report the base's own runs leave behind.
+func ignoreReports(repo string, nested []string) {
+	for _, pkg := range quality.PackageDirs(repo, nested...) {
+		workspace.ExcludeFromGit(filepath.Join(repo, pkg), reportIgnore)
+	}
 }
 
 // prepareWorktree makes the project's dependencies available in a new

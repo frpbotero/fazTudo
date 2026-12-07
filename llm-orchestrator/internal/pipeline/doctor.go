@@ -75,6 +75,8 @@ func (o *Orchestrator) Diagnose(ctx context.Context, run bool) (Diagnosis, error
 		return Diagnosis{}, err
 	}
 	defer unlock()
+	// The commands run on the base: their reports must not leave it dirty.
+	ignoreReports(repo, nil)
 	ss := &session{repo: repo, policy: policy, checks: checks}
 	o.useSlots(policy)
 	o.diagnoseCommands(ctx, &d, ss)

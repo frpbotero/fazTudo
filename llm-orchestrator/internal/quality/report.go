@@ -143,12 +143,20 @@ func WithoutCases(results []Result) []Result {
 	return out
 }
 
-func readReportFile(dir, rel string, started time.Time) ([]byte, error) {
+// reportFile resolves a report's path, which must stay inside dir.
+func reportFile(dir, rel string) (string, error) {
 	clean := filepath.Clean(filepath.FromSlash(rel))
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return nil, errors.New("caminho fora do repositório")
+		return "", errors.New("caminho fora do repositório")
 	}
-	p := filepath.Join(dir, clean)
+	return filepath.Join(dir, clean), nil
+}
+
+func readReportFile(dir, rel string, started time.Time) ([]byte, error) {
+	p, err := reportFile(dir, rel)
+	if err != nil {
+		return nil, err
+	}
 	info, err := os.Stat(p)
 	switch {
 	case err != nil:
@@ -191,6 +199,49 @@ type goEvent struct {
 	Package string  `json:"Package"`
 	Test    string  `json:"Test"`
 	Elapsed float64 `json:"Elapsed"`
+	Output  string  `json:"Output"`
+}
+
+// goJSONText turns `go test -json` events back into the text the tests
+// printed, for the output tail and the failure evidence: people and the
+// failure parser read the plain format, not the events.
+type goJSONText struct {
+	w       io.Writer
+	partial []byte
+}
+
+func (g *goJSONText) Write(p []byte) (int, error) {
+	g.partial = append(g.partial, p...)
+	for {
+		end := bytes.IndexByte(g.partial, '\n')
+		if end < 0 {
+			return len(p), nil
+		}
+		g.line(g.partial[:end+1])
+		g.partial = g.partial[end+1:]
+	}
+}
+
+// line writes what one line of output says: the text of an output event,
+// nothing for other events, and a line that is no event as it is.
+func (g *goJSONText) line(l []byte) {
+	trimmed := bytes.TrimSpace(l)
+	var ev goEvent
+	if len(trimmed) > 0 && trimmed[0] == '{' && json.Unmarshal(trimmed, &ev) == nil && ev.Action != "" {
+		if ev.Action == "output" || ev.Action == "build-output" {
+			_, _ = io.WriteString(g.w, ev.Output)
+		}
+		return
+	}
+	_, _ = g.w.Write(l)
+}
+
+// flush writes a last line left without a newline.
+func (g *goJSONText) flush() {
+	if len(g.partial) > 0 {
+		g.line(g.partial)
+		g.partial = nil
+	}
 }
 
 // parseGoJSON keeps the last verdict of every test; lines that are not
