@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // Finding is a problem a static check found in one file.
@@ -94,7 +96,7 @@ var (
 // changed HTML files with `node --check`, skipping vendored and generated
 // files (see IsGenerated). It is a no-op without Node.
 func Syntax(ctx context.Context, root string, files []string) []Finding {
-	node, err := exec.LookPath("node")
+	node, err := shellenv.LookPath("node")
 	if err != nil {
 		return nil
 	}
@@ -194,7 +196,7 @@ func nodeCheck(ctx context.Context, node, file string) (string, int, bool) {
 // Format lists changed Go files that gofmt would rewrite, skipping vendored
 // and generated ones (see IsGenerated). It is a no-op without gofmt.
 func Format(ctx context.Context, root string, files []string) []Finding {
-	gofmt, err := exec.LookPath("gofmt")
+	gofmt, err := shellenv.LookPath("gofmt")
 	if err != nil {
 		return nil
 	}

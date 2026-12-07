@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // GraphDir is where graphify writes a repository's code graph.
@@ -27,14 +28,14 @@ var ErrGraphUnavailable = errors.New("graphify não instalado (uv tool install g
 // The output stays out of git through .git/info/exclude. It returns the
 // absolute path of graph.json.
 func UpdateGraph(ctx context.Context, repo string) (string, error) {
-	bin, err := exec.LookPath("graphify")
+	bin, err := shellenv.LookPath("graphify")
 	if err != nil {
 		return "", ErrGraphUnavailable
 	}
 	ExcludeFromGit(repo, GraphDir+"/")
 	ctx, cancel := context.WithTimeout(ctx, graphTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "update", ".")
+	cmd := shellenv.Command(ctx, bin, "update", ".")
 	cmd.Dir = repo
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

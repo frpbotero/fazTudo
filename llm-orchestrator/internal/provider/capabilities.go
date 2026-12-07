@@ -5,9 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // Capabilities are what an adapter actually enforces or reports, as the
@@ -155,7 +156,7 @@ func (r *Router) detectVersions(ctx context.Context) {
 func cliVersion(ctx context.Context, binary string) string {
 	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, binary, "--version").Output()
+	out, err := shellenv.Command(ctx, binary, "--version").Output()
 	if err != nil {
 		return "desconhecida"
 	}

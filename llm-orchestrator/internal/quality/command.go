@@ -7,11 +7,12 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // Command is a shell command that must exit with status 0.
@@ -70,7 +71,9 @@ func run(ctx context.Context, dir string, c Command, timeout, grace time.Duratio
 
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", c.Run)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CI=1", "NO_COLOR=1", "FORCE_COLOR=0")
+	// The login shell's PATH: a desktop app inherits a minimal one, where
+	// pnpm, tsc or node installed through nvm or Homebrew are missing.
+	cmd.Env = append(shellenv.Environ(), "CI=1", "NO_COLOR=1", "FORCE_COLOR=0")
 	// Teardowns write to the same pipes: Wait must not close them early.
 	cmd.WaitDelay = grace + pipeGrace
 	finish := isolate(cmd, grace)

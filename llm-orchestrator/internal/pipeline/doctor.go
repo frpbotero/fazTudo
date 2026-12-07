@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/shellenv"
 	"llm-orchestrator/internal/vcs"
 	"llm-orchestrator/internal/workspace"
 )
@@ -207,6 +208,7 @@ func migrationPaths(repo string) []string {
 // diagnoseCommands runs the environment, project and migration commands on
 // the code as it is.
 func (o *Orchestrator) diagnoseCommands(ctx context.Context, d *Diagnosis, ss *session) {
+	diagnoseShell(d, shellenv.Get())
 	timeout := time.Duration(ss.policy.CheckTimeoutS) * time.Second
 	env := func(what string, commands []quality.Command) bool {
 		for _, c := range commands {
@@ -281,4 +283,19 @@ func commandFinding(c quality.Command, r quality.Result) DiagnosisFinding {
 		return DiagnosisFinding{DiagnosisOK, c.Name + " passou", fmt.Sprintf("%d caso(s) lidos do relatório.", r.Report.Passed+r.Report.Failed+r.Report.Skipped), ""}
 	}
 	return DiagnosisFinding{DiagnosisOK, c.Name + " passou", "", ""}
+}
+
+// diagnoseShell tells whether the commands get the login shell's PATH:
+// without it, an app launched from Finder misses what nvm or Homebrew
+// installed, and every command calling pnpm or tsc fails.
+func diagnoseShell(d *Diagnosis, e shellenv.Env) {
+	switch {
+	case e.Disabled:
+	case e.Err != nil:
+		d.add(DiagnosisWarn, "PATH do shell de login não carregado",
+			e.Err.Error()+". Os comandos rodam com o PATH atual e podem não encontrar pnpm, node ou tsc.",
+			"Confira se `"+e.Shell+" -ilc 'echo $PATH'` termina sem pedir nada, ou abra o FazTudo a partir de um terminal.")
+	default:
+		d.add(DiagnosisOK, fmt.Sprintf("PATH do shell de login carregado (%d entradas novas)", e.Added), "Shell: "+e.Shell+".", "")
+	}
 }

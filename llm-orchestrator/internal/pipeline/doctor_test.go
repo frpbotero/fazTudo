@@ -2,11 +2,13 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/shellenv"
 	"llm-orchestrator/internal/workspace"
 )
 
@@ -161,5 +163,23 @@ func TestDiagnosisFindsPackagesWithoutDependencies(t *testing.T) {
 	}
 	if d.Ready() {
 		t.Error("a package that cannot get its dependencies blocks")
+	}
+}
+
+// The diagnosis says whether the commands got the login shell's PATH, the
+// cause of "command not found" in an app launched from Finder.
+func TestDiagnosisReportsTheLoginShellPath(t *testing.T) {
+	var d Diagnosis
+	diagnoseShell(&d, shellenv.Env{Disabled: true})
+	if len(d.Findings) != 0 {
+		t.Fatalf("disabled shell must add nothing: %+v", d.Findings)
+	}
+	diagnoseShell(&d, shellenv.Env{Shell: "/bin/zsh", Added: 4})
+	if f := findingTitled(d, "carregado (4 entradas novas)"); f == nil || f.Level != DiagnosisOK {
+		t.Fatalf("findings = %+v", d.Findings)
+	}
+	diagnoseShell(&d, shellenv.Env{Shell: "/bin/zsh", Err: errors.New("/bin/zsh não terminou a tempo")})
+	if f := findingTitled(d, "não carregado"); f == nil || f.Level != DiagnosisWarn || !strings.Contains(f.Fix, "/bin/zsh -ilc") {
+		t.Fatalf("findings = %+v", d.Findings)
 	}
 }
