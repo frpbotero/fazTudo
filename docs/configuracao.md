@@ -27,6 +27,22 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `benchmark_checks` | — | saída bruta lida pelo especialista de desempenho |
 | `benchmarks` | — | linha de base × candidato; veja o README do orquestrador |
 
+As checagens estáticas (legibilidade, sintaxe e gofmt) julgam só o código escrito à mão pelo
+projeto, e na legibilidade só as linhas que a US acrescentou. Ficam de fora: arquivos em pastas de
+dependência, build ou terceiros (`vendor/`, `vendors/`, `third_party/`, `third-party/`,
+`external/`, `node_modules/`, `dist/`, `build/`…), pacotes empacotados (`*.min.*`, `*.bundle.*`,
+`*-bundle.*`), arquivos marcados com `linguist-vendored` ou `linguist-generated` no
+`.gitattributes` da raiz (padrões no estilo do git, com `**`) e arquivos com marcador de geração nas
+primeiras 5 linhas (`Code generated … DO NOT EDIT`, `@generated`, `auto-generated`,
+`This file is generated`). Linha longa sozinha não basta: código minificado num arquivo do projeto
+continua apontado. Para uma cópia de biblioteca fora dessas pastas, declare-a no `.gitattributes`
+(ex.: `libs/sdk/** linguist-vendored`).
+
+Na aceitação funcional, só os cenários do plano decidem a validação. Cenário que o QA acrescenta
+fora do plano é informativo: aparece na entrega e no painel com o status dele, mas sem evidência não
+deixa a validação inconclusiva. Cenário fora do plano recusado (caso citado que falhou) ainda pede
+correção.
+
 ## Fluxo e risco
 
 | Campo | Padrão | O que faz |

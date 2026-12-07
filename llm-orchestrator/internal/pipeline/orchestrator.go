@@ -681,7 +681,7 @@ func (o *Orchestrator) closeStory(ss *session, st *storyState, total int) {
 			// a simulation runs no command nor model.
 			r.Validation = ValidationNotEvaluated
 		}
-		if slices.ContainsFunc(r.Acceptance, func(a ScenarioResult) bool { return a.Status == ScenarioInvalidated }) {
+		if slices.ContainsFunc(r.Acceptance, func(a ScenarioResult) bool { return a.decides() && a.Status == ScenarioInvalidated }) {
 			r.Validation = worseValidation(r.Validation, ValidationInconclusive)
 		}
 		if ss.policy.StackReservations() && missingNote == "" && reservedOnly(r.Steps) &&

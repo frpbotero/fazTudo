@@ -156,7 +156,7 @@ func TestDeliveryNamesEachScenarioByItsPlanID(t *testing.T) {
 		{Criterion: "extra", Scenario: "s", Status: ScenarioAccepted, Extra: true, Evidence: "src/a.ts:3"},
 	}}
 	md := renderStoryDelivery(Run{}, st)
-	for _, want := range []string{"- **aceito** AC-2 · recusa zero: quantidade 0 — UT-CART-02\n", "- **aceito** extra (fora do plano): s — src/a.ts:3\n"} {
+	for _, want := range []string{"- **aceito** AC-2 · recusa zero: quantidade 0 — UT-CART-02\n", "- **aceito** extra (fora do plano, informativo): s — src/a.ts:3\n"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("US-1.md lacks %q:\n%s", want, md)
 		}

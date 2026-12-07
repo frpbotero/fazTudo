@@ -37,14 +37,17 @@ const minifiedFactor = 4
 
 // Readability flags hand-written code files with lines longer than maxLine,
 // which in practice means minified or machine-packed code nobody can review.
-// With added set, only the lines it lists count, so a story answers for the
+// Vendored and generated files (see IsGenerated) are not the story's to
+// rewrite and are skipped: a newly copied one counts as all lines added, so
+// the added-lines filter alone would not spare it. With added set, only the lines it lists count, so a story answers for the
 // lines it wrote and not for older code in the same file: a file missing from
 // added has no new line, and one mapped to nil is new as a whole. A nil added
 // judges every line of every file.
 func Readability(root string, files []string, maxLine int, added map[string][]int) []Finding {
 	var out []Finding
+	gen := newGeneratedFilter(root)
 	for _, rel := range files {
-		if !codeExts[ext(rel)] || strings.Contains(filepath.Base(rel), ".min.") {
+		if !codeExts[ext(rel)] || gen.is(rel) {
 			continue
 		}
 		lines, filtered := added[rel]
@@ -73,7 +76,8 @@ func Readability(root string, files []string, maxLine int, added map[string][]in
 		}
 		msg := fmt.Sprintf("%d linha(s) acima de %d caracteres (maior: %d, linha %d)", long, maxLine, longest, at)
 		if longest > minifiedFactor*maxLine {
-			msg += "; o código parece minificado — reescreva em linhas curtas e funções legíveis"
+			msg += "; o código parece minificado — reescreva em linhas curtas e funções legíveis " +
+				"(se for código de terceiros copiado, coloque-o em vendor/ ou marque-o com linguist-vendored no .gitattributes)"
 		}
 		out = append(out, Finding{Check: "readability", File: rel, Line: at, Message: msg})
 	}
@@ -87,7 +91,8 @@ var (
 )
 
 // Syntax parses changed JavaScript files and inline <script> blocks of
-// changed HTML files with `node --check`. It is a no-op without Node.
+// changed HTML files with `node --check`, skipping vendored and generated
+// files (see IsGenerated). It is a no-op without Node.
 func Syntax(ctx context.Context, root string, files []string) []Finding {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -100,13 +105,20 @@ func Syntax(ctx context.Context, root string, files []string) []Finding {
 	defer os.RemoveAll(tmp)
 
 	var out []Finding
+	gen := newGeneratedFilter(root)
 	for _, rel := range files {
 		switch ext(rel) {
 		case ".js", ".mjs", ".cjs":
+			if gen.is(rel) {
+				continue
+			}
 			if msg, line, ok := nodeCheck(ctx, node, filepath.Join(root, rel)); !ok {
 				out = append(out, Finding{Check: "syntax", File: rel, Line: line, Message: msg})
 			}
 		case ".html", ".htm":
+			if gen.is(rel) {
+				continue
+			}
 			text, ok := readFile(root, rel)
 			if !ok {
 				continue
@@ -179,16 +191,17 @@ func nodeCheck(ctx context.Context, node, file string) (string, int, bool) {
 	return msg, line, false
 }
 
-// Format lists changed Go files that gofmt would rewrite. It is a no-op
-// without gofmt.
+// Format lists changed Go files that gofmt would rewrite, skipping vendored
+// and generated ones (see IsGenerated). It is a no-op without gofmt.
 func Format(ctx context.Context, root string, files []string) []Finding {
 	gofmt, err := exec.LookPath("gofmt")
 	if err != nil {
 		return nil
 	}
 	var goFiles []string
+	gen := newGeneratedFilter(root)
 	for _, rel := range files {
-		if ext(rel) == ".go" {
+		if ext(rel) == ".go" && !gen.is(rel) {
 			goFiles = append(goFiles, rel)
 		}
 	}
