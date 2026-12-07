@@ -620,9 +620,10 @@ func (o *Orchestrator) integrateWave(ctx context.Context, ss *session, opts Star
 		if run.Integration == IntegrationBlocked || run.Status == StepWaiting {
 			continue // already kept out by an unmet dependency, or not developed yet
 		}
-		if run.Validation == ValidationReserved && ss.policy.StackReservations() {
-			// Approved with reservations: the wave goes to the review stack.
-			if !o.openStack(ctx, ss) {
+		if stackable(run, ss.policy) {
+			// Approved with reservations or inconclusive: the wave goes to
+			// the review stack.
+			if !o.toStack(ctx, ss, storyLabel(opts.Stories[si]), run) {
 				return false
 			}
 			candidates = append(candidates, si)

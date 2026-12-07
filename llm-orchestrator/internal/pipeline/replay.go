@@ -94,7 +94,9 @@ func ReplayRun(run Run, stages []Stage, stack bool) []StoryReplay {
 			}
 		}
 		v := storyValidation(steps)
-		if stack && reservedOnly(steps) && (v == ValidationFailed || v == ValidationInconclusive) {
+		// As closeStory: an inconclusive story keeps its label and goes to
+		// the stack as it is.
+		if stack && reservedOnly(steps) && v == ValidationFailed {
 			v = ValidationReserved
 		}
 		r.Replayed = v
