@@ -108,3 +108,21 @@ func TestFormatSkipsGeneratedGo(t *testing.T) {
 		t.Fatalf("findings = %+v", f)
 	}
 }
+
+// The paperclip case: an SDK's build output copied under a provider-assets
+// folder, with no marker, flagged in 13 stories as minified code to rewrite.
+func TestCompiledJavaScriptBesideItsDeclarationsIsGenerated(t *testing.T) {
+	root := t.TempDir()
+	long := strings.Repeat("x", 300)
+	sdk := "assets/copilot/sdk/"
+	write(t, root, sdk+"extension.js", "/* Copyright (c) Microsoft */\n"+long+"\n")
+	write(t, root, sdk+"extension.d.ts", "export {};\n")
+	write(t, root, "pkg/distribution/run.js", long+"\n")
+	write(t, root, "src/app.js", long+"\n")
+
+	f := Readability(root, []string{sdk + "extension.js", "pkg/distribution/run.js", "src/app.js"}, 160, nil)
+
+	if len(f) != 1 || f[0].File != "src/app.js" {
+		t.Fatalf("findings = %+v", f)
+	}
+}

@@ -13,6 +13,7 @@ import (
 // the project's own code, whatever its depth.
 var vendorDirs = map[string]bool{
 	"vendor": true, "vendors": true, "third_party": true, "third-party": true, "external": true,
+	"distribution": true,
 }
 
 // generatedAttrs are the .gitattributes keys GitHub Linguist reads to tell
@@ -63,7 +64,21 @@ func newGeneratedFilter(root string) *generatedFilter {
 
 func (g *generatedFilter) is(rel string) bool {
 	rel = filepath.ToSlash(rel)
-	return vendoredPath(rel) || attributed(g.rules, rel) || hasGeneratedMarker(filepath.Join(g.root, rel))
+	return vendoredPath(rel) || attributed(g.rules, rel) || compiledJS(g.root, rel) || hasGeneratedMarker(filepath.Join(g.root, rel))
+}
+
+// compiledJS reports a JavaScript file shipped beside its type declarations
+// (extension.js with extension.d.ts): the shape of a package's build output,
+// such as an SDK copied into the repository. Hand-written JavaScript does
+// not keep a .d.ts of the same name next to it.
+func compiledJS(root, rel string) bool {
+	ext := path.Ext(rel)
+	if ext != ".js" && ext != ".mjs" && ext != ".cjs" {
+		return false
+	}
+	decl := map[string]string{".js": ".d.ts", ".mjs": ".d.mts", ".cjs": ".d.cts"}[ext]
+	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(strings.TrimSuffix(rel, ext)+decl)))
+	return err == nil
 }
 
 // vendoredPath reports a file under a dependency, build-output or vendor
