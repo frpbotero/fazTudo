@@ -24,6 +24,7 @@ import (
 	"llm-orchestrator/internal/provider"
 	"llm-orchestrator/internal/server"
 	"llm-orchestrator/internal/settings"
+	"llm-orchestrator/internal/shellenv"
 	"llm-orchestrator/internal/workspace"
 	"llm-orchestrator/web"
 )
@@ -72,6 +73,9 @@ func run() error {
 		return fmt.Errorf("log-level inválido: %w", err)
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	// Reading the login shell takes a moment; doing it now, in the background,
+	// spares the first check or agent call the wait.
+	go shellenv.Log(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

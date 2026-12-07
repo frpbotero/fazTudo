@@ -9,6 +9,8 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // Target is the repository a pull request goes to.
@@ -89,7 +91,8 @@ type Runner func(ctx context.Context, dir, name string, args ...string) (string,
 // ExecRunner runs real commands, with no shell: arguments are passed as
 // they are, so no text becomes a command.
 func ExecRunner(ctx context.Context, dir, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	// gh comes from Homebrew, off the minimal PATH of a desktop app.
+	cmd := shellenv.Command(ctx, name, args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {

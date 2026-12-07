@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // composeProject is one entry of `docker compose ls --format json`.
@@ -27,7 +28,7 @@ type dockerFunc func(ctx context.Context, args ...string) ([]byte, error)
 // user's other stacks survive. Volumes go too: these stacks are disposable.
 // It returns the removed names. A machine without docker has nothing to sweep.
 func SweepStacks(ctx context.Context, roots, patterns []string) ([]string, error) {
-	if _, err := exec.LookPath("docker"); err != nil {
+	if _, err := shellenv.LookPath("docker"); err != nil {
 		return nil, nil
 	}
 	return sweepStacks(ctx, dockerCLI, roots, patterns)
@@ -63,7 +64,7 @@ func sweepStacks(ctx context.Context, docker dockerFunc, roots, patterns []strin
 // dockerCLI runs docker away from any project: inside the repository, Compose
 // would load its compose.yaml and fail on the variables only a test run sets.
 func dockerCLI(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := shellenv.Command(ctx, "docker", args...)
 	cmd.Dir = os.TempDir()
 	return cmd.Output()
 }

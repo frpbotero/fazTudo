@@ -21,6 +21,7 @@ import (
 	"llm-orchestrator/internal/provider"
 	"llm-orchestrator/internal/server"
 	"llm-orchestrator/internal/settings"
+	"llm-orchestrator/internal/shellenv"
 	"llm-orchestrator/internal/workspace"
 	"llm-orchestrator/web"
 )
@@ -33,9 +34,13 @@ func main() {
 }
 
 func runDesktop() error {
-	loadShellPath()
 	ctx, cancel := context.WithCancel(context.Background())
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	// Apps launched from Finder, the Dock or a desktop menu inherit a minimal
+	// PATH. Commands and agents get the login shell's through shellenv; the
+	// process's own PATH gets it too, for what spawns without it (git).
+	shellenv.Log(logger)
+	os.Setenv("PATH", shellenv.Path())
 
 	dryRun := desktopEnvBool("DRY_RUN", true)
 	defaultProvider := provider.ID(desktopEnvOr("DEFAULT_PROVIDER", string(provider.Claude)))

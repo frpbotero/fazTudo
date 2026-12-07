@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // ErrNoProvider is returned when no provider can ever serve a request
@@ -242,7 +243,7 @@ func NewRouter(dryRun bool, clis []CLI, opts ...Option) *Router {
 		failover: true,
 		exec:     ExecRunner{},
 		sim:      SimulatedRunner{Delay: 1400 * time.Millisecond},
-		lookPath: exec.LookPath,
+		lookPath: shellenv.LookPath,
 		version:  cliVersion,
 		now:      time.Now,
 		poll:     2 * time.Second,

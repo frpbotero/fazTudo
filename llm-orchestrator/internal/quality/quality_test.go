@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 func write(t *testing.T, root, rel, content string) {
@@ -367,5 +369,31 @@ func TestReadabilityJudgesOnlyTheAddedLines(t *testing.T) {
 
 	if len(f) != 2 || f[0].File != "legacy.ts" || f[0].Line != 3 || !strings.HasPrefix(f[0].Message, "1 linha(s)") || f[1].File != "new.ts" || f[1].Line != 2 {
 		t.Fatalf("findings = %+v", f)
+	}
+}
+
+// A desktop app inherits a minimal PATH: commands must still find tools that
+// only the user's login shell puts on it, as nvm and Homebrew do.
+func TestRunUsesTheLoginShellPath(t *testing.T) {
+	bin := t.TempDir()
+	write(t, bin, "faztudo-fake-pnpm", "#!/bin/sh\necho pnpm-ok\n")
+	if err := os.Chmod(filepath.Join(bin, "faztudo-fake-pnpm"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shellDir := t.TempDir()
+	write(t, shellDir, "fakesh", "#!/bin/sh\necho 'rc noise'\nPATH=\""+bin+":$PATH\"; export PATH\neval \"$2\"\n")
+	shell := filepath.Join(shellDir, "fakesh")
+	if err := os.Chmod(shell, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHELL", shell)
+	t.Setenv(shellenv.DisableEnv, "0")
+	t.Setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+	shellenv.Reset()
+	t.Cleanup(shellenv.Reset)
+
+	r := Run(context.Background(), t.TempDir(), Command{Name: "pnpm", Run: "faztudo-fake-pnpm"}, 10*time.Second)
+	if !r.Passed || r.Output != "pnpm-ok" {
+		t.Fatalf("Run = %+v, want the tool found on the login shell's PATH", r)
 	}
 }
