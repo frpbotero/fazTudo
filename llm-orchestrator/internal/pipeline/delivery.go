@@ -285,7 +285,7 @@ func renderStoryDelivery(run Run, st StoryRun) string {
 			case a.ID != "":
 				label = a.ID + " · " + label
 			case a.Extra:
-				label += " (fora do plano)"
+				label += " (fora do plano, informativo)"
 			}
 			fmt.Fprintf(&b, "- **%s** %s: %s — %s\n", a.Status, label, a.Scenario, joinNonEmpty(strings.Join(slices.Concat(a.Tests, a.Commands), ", "), " ", a.Evidence))
 		}
