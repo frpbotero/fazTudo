@@ -3,6 +3,7 @@ package quality
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,7 +74,7 @@ func TestSuggestFromManifests(t *testing.T) {
 		"test:unit=npm run test:unit",
 		"test:e2e=npm run test:e2e",
 		"api: go vet=cd api && go vet ./...",
-		"api: go test=cd api && go test ./...",
+		"api: go test=cd api && go test -json ./...",
 		"front: build=cd front && npm run build",
 		"lib: lint=cd lib && npm run lint",
 		"web: e2e=cd web && npx playwright test",
@@ -103,6 +104,91 @@ func TestSuggestKeepsUnitTestsBesideE2E(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Suggest =\n%v\nwant\n%v", got, want)
+	}
+}
+
+// A check whose runner Suggest recognizes writes a per-case report, so QA can
+// accept a scenario by its test instead of the exit code alone. The report's
+// path is relative to the repository root, where Run reads it, while the
+// runner's flag names it from the folder the command enters.
+func TestSuggestAttachesPerCaseReports(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "package.json", `{"scripts":{"lint":"eslint .","test":"jest","test:e2e":"jest --config test/jest-e2e.json"}}`)
+	write(t, root, "web/package.json", `{"scripts":{"test":"vitest run"}}`)
+	write(t, root, "web/pnpm-lock.yaml", "")
+	write(t, root, "front/package.json", `{"scripts":{"test":"ng test"}}`)
+	write(t, root, "front/angular.json", `{"projects":{"app":{"architect":{"test":{"builder":"@angular/build:unit-test","options":{}}}}}}`)
+	write(t, root, "bunny/package.json", `{"scripts":{"test":"NODE_ENV=test jest"}}`)
+	write(t, root, "bunny/bun.lock", "")
+	write(t, root, "api/go.mod", "module api\n")
+	write(t, root, "py/pyproject.toml", "")
+	write(t, root, "py/tests/test_a.py", "")
+
+	type got struct{ run, format, path string }
+	cmds := map[string]got{}
+	for _, c := range Suggest(root) {
+		g := got{run: c.Run}
+		if c.Report != nil {
+			g.format, g.path = c.Report.Format, c.Report.Path
+		}
+		cmds[c.Name] = g
+	}
+	want := map[string]got{
+		"lint":     {run: "npm run lint"},
+		"test":     {"npm run test -- --json --outputFile=.faztudo/reports/test.json", ReportJest, ".faztudo/reports/test.json"},
+		"test:e2e": {"npm run test:e2e -- --json --outputFile=.faztudo/reports/test-e2e.json", ReportJest, ".faztudo/reports/test-e2e.json"},
+		"web: test": {"cd web && pnpm run test --reporter=default --reporter=junit --outputFile.junit=.faztudo/reports/test.xml",
+			ReportJUnit, "web/.faztudo/reports/test.xml"},
+		"front: test": {"cd front && npm run test -- --reporters=junit --reporters=default --output-file=.faztudo/reports/test.xml",
+			ReportJUnit, "front/.faztudo/reports/test.xml"},
+		"bunny: test":  {"cd bunny && bun run test --json --outputFile=.faztudo/reports/test.json", ReportJest, "bunny/.faztudo/reports/test.json"},
+		"api: go vet":  {run: "cd api && go vet ./..."},
+		"api: go test": {"cd api && go test -json ./...", ReportGoJSON, ""},
+		"py: pytest":   {"cd py && python -m pytest -q --junitxml=.faztudo/reports/pytest.xml", ReportJUnit, "py/.faztudo/reports/pytest.xml"},
+	}
+	if !maps.Equal(cmds, want) {
+		t.Fatalf("Suggest =\n%v\nwant\n%v", cmds, want)
+	}
+}
+
+// What Suggest cannot classify keeps its command: a flag appended to the
+// wrong runner, or to a chain of commands, would break a check that works.
+func TestSuggestLeavesUnknownRunnersAlone(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "chain/package.json", `{"scripts":{"test":"jest && node check.js"}}`)
+	write(t, root, "own/package.json", `{"scripts":{"test":"jest --json --outputFile=out.json"}}`)
+	write(t, root, "mocha/package.json", `{"scripts":{"test":"mocha"}}`)
+	write(t, root, "karma/package.json", `{"scripts":{"test":"ng test"}}`)
+	write(t, root, "karma/angular.json", `{"projects":{"app":{"architect":{"test":{"builder":"@angular-devkit/build-angular:karma"}}}}}`)
+	write(t, root, "karmarunner/package.json", `{"scripts":{"test":"ng test"}}`)
+	write(t, root, "karmarunner/angular.json", `{"projects":{"app":{"architect":{"test":{"builder":"@angular/build:unit-test","options":{"runner":"karma"}}}}}}`)
+	// Two projects would both write the one report file.
+	write(t, root, "two/package.json", `{"scripts":{"test":"ng test"}}`)
+	write(t, root, "two/angular.json", `{"projects":{"a":{"architect":{"test":{"builder":"@angular/build:unit-test"}}},"b":{"architect":{"test":{"builder":"@angular/build:unit-test"}}}}}`)
+	write(t, root, "noangular/package.json", `{"scripts":{"test":"ng test"}}`)
+	write(t, root, "watch/package.json", `{"scripts":{"test":"vitest watch"}}`)
+
+	for _, c := range Suggest(root) {
+		if c.Report != nil || strings.Contains(c.Run, "faztudo") {
+			t.Errorf("%s: %q got report %+v", c.Name, c.Run, c.Report)
+		}
+	}
+}
+
+// The reports folder is skipped in every package; the rest of .faztudo, where
+// the project's skill complements live, is still seen by the guard.
+func TestScansSkipTheReportsFolderOnly(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, ".faztudo/reports/test.json", "{}")
+	write(t, root, "api/.faztudo/reports/test.xml", "<x/>")
+	write(t, root, ".faztudo/skills/spec.md", "complemento")
+	write(t, root, "reports/summary.go", "package reports\n")
+
+	if got := ChangedSince(root, time.Time{}); !slices.Equal(got, []string{".faztudo/skills/spec.md", "reports/summary.go"}) {
+		t.Fatalf("ChangedSince = %v", got)
+	}
+	if got := NewGuard(root, []string{".faztudo/*/*"}).Files(); !slices.Equal(got, []string{".faztudo/skills/spec.md"}) {
+		t.Fatalf("guard files = %v", got)
 	}
 }
 

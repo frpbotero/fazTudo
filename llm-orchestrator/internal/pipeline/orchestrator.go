@@ -952,6 +952,7 @@ func (o *Orchestrator) prepare(ctx context.Context, repo string, opts StartOptio
 	if initialised {
 		o.logf(LevelInfo, "Repositório git inicializado; o estado atual virou o commit inicial.")
 	}
+	ignoreReports(repo, g.Nested())
 	dirty, err := g.DirtyPaths(ctx)
 	if err == nil && len(dirty) > 0 {
 		var saved []string

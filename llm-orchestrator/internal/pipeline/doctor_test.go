@@ -79,6 +79,24 @@ func TestDiagnosisNamesTheGapsInTheConfiguration(t *testing.T) {
 	}
 }
 
+// The checks auto_checks builds for known runners write a per-case report:
+// the doctor warns only about the ones it could not classify.
+func TestDiagnosisAcceptsTheReportsOfSuggestedChecks(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, repo, "api/package.json", `{"scripts":{"test":"jest"}}`)
+	writeFile(t, repo, "web/package.json", `{"scripts":{"test":"mocha"}}`)
+	policy := workspace.DefaultPolicy()
+	policy.Git = false
+	var d Diagnosis
+	diagnoseConfig(&d, repo, policy, quality.Suggest(repo))
+	if f := findingTitled(d, "api: test não grava relatório"); f != nil {
+		t.Errorf("a Jest check with its report was flagged: %+v", f)
+	}
+	if findingTitled(d, "web: test não grava relatório") == nil {
+		t.Errorf("an unclassified runner must still be flagged: %+v", d.Findings)
+	}
+}
+
 // With run, the diagnosis executes the commands on the base and tells the
 // environment's failures from the code's.
 func TestDiagnosisRunsTheCommandsAndTellsEnvironmentFromCode(t *testing.T) {

@@ -8,7 +8,7 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 
 | Campo | Padrão | O que faz |
 |---|---|---|
-| `auto_checks` | `true` | usa os comandos detectados nos manifestos |
+| `auto_checks` | `true` | usa os comandos detectados nos manifestos. Quando reconhece o runner, o comando já grava relatório por caso em `.faztudo/reports/` do pacote (fora do git e dos commits): Jest (`jest-json`), Vitest e `ng test` com `@angular/build:unit-test` no Vitest (`junit`), `go test -json` (`go-json`) e pytest (`junit`). Scripts que não reconhece (cadeias com `&&`, outros runners, Karma) ficam como estão, só com o código de saída |
 | `checks` | `[]` | comandos `{name, run, report?, resource?}` quando `auto_checks` é `false` |
 | `checks[].report` | — | relatório por caso: `{"format": "go-json"}`, `{"format": "junit", "path": "…"}`, `{"format": "playwright-json", "path": "…"}` ou `{"format": "jest-json", "path": "…"}` (Jest com `--json --outputFile=…`, sem pacote extra) |
 | `checks[].resource` | — | recurso compartilhado (`postgres`): comandos com o mesmo nunca rodam juntos |

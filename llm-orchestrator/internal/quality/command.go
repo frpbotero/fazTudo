@@ -8,7 +8,9 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -80,18 +82,33 @@ func run(ctx context.Context, dir string, c Command, timeout, grace time.Duratio
 	defer finish()
 	out := &tailBuffer{max: maxOutputBytes}
 	evidence := &evidenceLog{}
-	output := io.MultiWriter(out, evidence)
+	var output io.Writer = io.MultiWriter(out, evidence)
 	var stdout *capBuffer
+	var text *goJSONText
 	if c.Report != nil && c.Report.Format == ReportGoJSON && c.Report.Path == "" {
+		// Stdout and stderr now differ, so exec copies them from two
+		// goroutines: the shared writers need a lock.
+		output = &lockedWriter{w: output}
 		stdout = &capBuffer{}
-		cmd.Stdout = io.MultiWriter(out, evidence, stdout)
+		text = &goJSONText{w: output}
+		cmd.Stdout = io.MultiWriter(text, stdout)
 	} else {
 		cmd.Stdout = output
 	}
 	cmd.Stderr = output
+	if c.Report != nil && c.Report.Path != "" {
+		// Not every runner creates the report's folder, and a report it
+		// failed to write leaves the run with nothing but the exit code.
+		if p, err := reportFile(dir, c.Report.Path); err == nil {
+			_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		}
+	}
 
 	started := time.Now()
 	err := cmd.Run()
+	if text != nil {
+		text.flush()
+	}
 	res := Result{
 		Name:       c.Name,
 		Command:    c.Run,
@@ -122,6 +139,18 @@ func run(ctx context.Context, dir string, c Command, timeout, grace time.Duratio
 		readReport(dir, c, &res, started, stdout)
 	}
 	return res
+}
+
+// lockedWriter serializes writes from several goroutines.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // tailBuffer keeps only the last max bytes written to it.
