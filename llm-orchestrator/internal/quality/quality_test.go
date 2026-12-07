@@ -111,7 +111,7 @@ func TestReadabilityFlagsLongAndMinifiedLines(t *testing.T) {
 	write(t, root, "lib.min.js", strings.Repeat("y", 900))
 	write(t, root, "README.md", strings.Repeat("z", 900))
 
-	f := Readability(root, []string{"ok.js", "packed.js", "lib.min.js", "README.md"}, 160)
+	f := Readability(root, []string{"ok.js", "packed.js", "lib.min.js", "README.md"}, 160, nil)
 	if len(f) != 1 || f[0].File != "packed.js" || f[0].Line != 2 || !strings.Contains(f[0].Message, "minificado") {
 		t.Fatalf("findings = %+v", f)
 	}
@@ -350,5 +350,22 @@ func TestTestNameIDsReadOnlyTheTitles(t *testing.T) {
 	}
 	if all := TestIDs(root); !slices.Contains(all, "MAG-2026-01") {
 		t.Errorf("TestIDs still sees every ID in test files, for the baseline: %v", all)
+	}
+}
+
+// A story answers for the lines it wrote: long lines already in a file it
+// touched are not its to fix.
+func TestReadabilityJudgesOnlyTheAddedLines(t *testing.T) {
+	root := t.TempDir()
+	long := strings.Repeat("x", 200)
+	write(t, root, "legacy.ts", long+"\nconst a = 1;\n"+long+"\n")
+	write(t, root, "touched.ts", long+"\n")
+	write(t, root, "new.ts", "const b = 2;\n"+long+"\n")
+
+	added := map[string][]int{"legacy.ts": {2, 3}, "new.ts": nil}
+	f := Readability(root, []string{"legacy.ts", "touched.ts", "new.ts"}, 160, added)
+
+	if len(f) != 2 || f[0].File != "legacy.ts" || f[0].Line != 3 || !strings.HasPrefix(f[0].Message, "1 linha(s)") || f[1].File != "new.ts" || f[1].Line != 2 {
+		t.Fatalf("findings = %+v", f)
 	}
 }

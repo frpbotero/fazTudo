@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,10 +37,18 @@ const minifiedFactor = 4
 
 // Readability flags hand-written code files with lines longer than maxLine,
 // which in practice means minified or machine-packed code nobody can review.
-func Readability(root string, files []string, maxLine int) []Finding {
+// With added set, only the lines it lists count, so a story answers for the
+// lines it wrote and not for older code in the same file: a file missing from
+// added has no new line, and one mapped to nil is new as a whole. A nil added
+// judges every line of every file.
+func Readability(root string, files []string, maxLine int, added map[string][]int) []Finding {
 	var out []Finding
 	for _, rel := range files {
 		if !codeExts[ext(rel)] || strings.Contains(filepath.Base(rel), ".min.") {
+			continue
+		}
+		lines, filtered := added[rel]
+		if added != nil && !filtered {
 			continue
 		}
 		text, ok := readFile(root, rel)
@@ -48,6 +57,9 @@ func Readability(root string, files []string, maxLine int) []Finding {
 		}
 		long, longest, at := 0, 0, 0
 		for i, line := range strings.Split(text, "\n") {
+			if lines != nil && !slices.Contains(lines, i+1) {
+				continue
+			}
 			n := len([]rune(strings.TrimRight(line, "\r")))
 			if n > maxLine {
 				long++

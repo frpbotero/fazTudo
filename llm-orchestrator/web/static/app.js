@@ -1000,6 +1000,7 @@ Critérios de aceitação:
     inherited: { label: 'Herdada', sev: 'média' },
     infra: { label: 'Infraestrutura', sev: 'média' },
     unverified: { label: 'Não reverificada', sev: 'média' },
+    preexisting: { label: 'Preexistente', sev: 'média' },
   };
   const PLAN_SOURCE = {
     architect: '',
@@ -1110,14 +1111,17 @@ Critérios de aceitação:
     if (st.status === 'done' || st.status === 'warning') {
       return `<span>Entregue${st.duration_ms ? ` em ${esc(fmtDuration(st.duration_ms))}` : ''}</span>`;
     }
-    if (st.status === 'skipped') return '<span>Bloqueada no Passo 0</span>';
+    // A blocked story never started: say what blocked it, not a step.
+    if (st.status === 'skipped') return `<span>${esc(st.integration_note ? `Bloqueada: ${st.integration_note}` : 'Bloqueada antes de começar')}</span>`;
     if (st.status === 'canceled') return '<span>Cancelada</span>';
     return `<span>${st.depends_on?.length ? `Depende de ${esc(st.depends_on.join(', '))}` : 'Aguardando a vez'}</span>`;
   }
 
   function laneHtml(st, i, selected) {
     const steps = (st.steps || []).filter((s) => !isHidden(s));
-    const done = steps.filter(finished).length;
+    // The steps of a blocked story were skipped, not done.
+    const blocked = st.status === 'skipped';
+    const done = blocked ? 0 : steps.filter(finished).length;
     const pct = steps.length ? Math.round((done / steps.length) * 100) : 0;
     const status = STORY_STATUS[st.status] || STORY_STATUS.pending;
     return `
@@ -1126,7 +1130,7 @@ Critérios de aceitação:
         <span class="lane-title">${esc(storyName(st))}</span>
         <span class="lane-now">${laneActivity(st)}</span>
         <span class="lane-bar"><span data-pct="${pct}"></span></span>
-        <span class="lane-foot num"><span>${done} de ${steps.length} etapas${st.usage?.calls ? ` · ${fmtTokens(totalTokens(st.usage))} tokens · ${esc(fmtCost(st.usage))}` : ''}</span>${st.branch ? `<code title="${esc(st.branch)}">${esc(st.branch)}</code>` : ''}</span>
+        <span class="lane-foot num"><span>${done} de ${steps.length} etapas${blocked ? ' · não iniciada' : ''}${st.usage?.calls ? ` · ${fmtTokens(totalTokens(st.usage))} tokens · ${esc(fmtCost(st.usage))}` : ''}</span>${st.branch ? `<code title="${esc(st.branch)}">${esc(st.branch)}</code>` : ''}</span>
       </button>`;
   }
 
@@ -1824,6 +1828,7 @@ Critérios de aceitação:
     const head = `
       <h2 id="storyTitle">${esc(st.title || 'User Story')}</h2>
       <div class="story-meta">${meta}</div>
+      ${st.status === 'skipped' && st.integration_note ? `<p class="note">Bloqueada: ${esc(st.integration_note)}</p>` : ''}
       ${renderStoryUsage(st)}
       ${renderReadiness(st, si, run.running)}
       ${renderPlan(st.plan, st.steps || [], `plan:${si}`)}

@@ -19,15 +19,7 @@ var npmScripts = []string{
 // and in its first-level directories. It never runs anything.
 func Suggest(root string) []Command {
 	var out []Command
-	dirs := []string{"."}
-	if entries, err := os.ReadDir(root); err == nil {
-		for _, e := range entries {
-			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !skipDirs[e.Name()] {
-				dirs = append(dirs, e.Name())
-			}
-		}
-	}
-	for _, dir := range dirs {
+	for _, dir := range PackageDirs(root) {
 		out = append(out, suggestDir(root, dir)...)
 	}
 	return out

@@ -133,6 +133,10 @@ func (o *Orchestrator) enforceGate(ctx context.Context, ss *session, st *storySt
 			return o.settleGate(st, stepID, gate, verdict.Issues, msg)
 		}
 		switch {
+		case slices.ContainsFunc(verdict.Issues, environmentDown):
+			// Nothing a fixer changes can be verified while the commands
+			// cannot run: every round would be spent on code nobody checks.
+			return settle(o.settleNote(st, verdict.Issues))
 		case round > rounds:
 			return settle(fmt.Sprintf("%d problema(s) persistem após %d rodadas de correção", len(verdict.Issues), rounds))
 		case len(fixable) == 0:
@@ -199,6 +203,12 @@ func (o *Orchestrator) enforceGate(ctx context.Context, ss *session, st *storySt
 		}
 		stepID = verifyID
 	}
+}
+
+// environmentDown reports an issue the environment caused (a service down, a
+// tool not installed), as opposed to a command that only ran out of time.
+func environmentDown(is Issue) bool {
+	return is.Infra && is.InfraReason != ""
 }
 
 // settleGate keeps the run going when a gate's issues outlast the fix rounds:

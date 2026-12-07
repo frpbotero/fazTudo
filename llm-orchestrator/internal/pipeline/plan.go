@@ -79,6 +79,10 @@ type Issue struct {
 	// InfraReason says why a failure is the machine's, when it is not a
 	// time-out: a service the commands need was down.
 	InfraReason string `json:"infra_reason,omitempty"`
+	// Check names the orchestrator's static check that found the issue
+	// (readability, format, syntax): one it re-runs on every assessment,
+	// whatever commands were skipped.
+	Check string `json:"check,omitempty"`
 	// Human marks an issue the gate itself says no agent can settle by
 	// editing the repository: it needs a command outside the project's, a
 	// credential, an external service or a business decision. It goes to a
@@ -286,7 +290,7 @@ func readVerdict(output string, stages []Stage, plan Plan) (Verdict, string) {
 			continue
 		}
 		is.Infra, is.Class, is.Fingerprints, is.Titles, is.Files, is.Origin = false, "", nil, nil, nil, "" // not a model's to claim
-		is.InfraReason = ""
+		is.InfraReason, is.Check = "", ""
 		is.Sources = nil
 		is.Agent = strings.ToLower(strings.TrimSpace(is.Agent))
 		if !isImplementer(stages, is.Agent) {

@@ -504,3 +504,17 @@ func TestDocumentedExamplePoliciesAreValid(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyWorktreeSetup(t *testing.T) {
+	m, _ := NewManager(t.TempDir())
+	p := m.Policy()
+	p.WorktreeSetup = []quality.Command{{Name: " gerar cliente ", Run: " npx prisma generate "}, {Name: "vazio", Run: "  "}}
+	saved, err := m.SetPolicy(p)
+	if err != nil || len(saved.WorktreeSetup) != 1 || saved.WorktreeSetup[0].Run != "npx prisma generate" {
+		t.Fatalf("worktree_setup = %+v %v", saved.WorktreeSetup, err)
+	}
+	p.WorktreeSetup = []quality.Command{{Name: "x", Run: "echo a\necho b"}}
+	if _, err := m.SetPolicy(p); err == nil {
+		t.Error("a multi-line command was accepted")
+	}
+}

@@ -137,3 +137,24 @@ func TestFailedCasesReadsTheRunnerSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingToolIsTheEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		r    Result
+		want string
+	}{
+		{"sh", Result{ExitCode: 127, Output: "> miseos-api@0.0.1 lint\n> eslint .\n\nsh: eslint: command not found"}, "sh: eslint: command not found"},
+		{"dash", Result{ExitCode: 127, Output: "sh: 1: ng: not found"}, "sh: 1: ng: not found"},
+		{"zsh", Result{ExitCode: 127, Output: "zsh: command not found: ng"}, "zsh: command not found: ng"},
+		{"cmd.exe", Result{ExitCode: 1, Output: "'ng' is not recognized as an internal or external command,"}, "'ng' is not recognized as an internal or external command,"},
+		{"bare 127", Result{ExitCode: 127}, "código de saída 127 (comando não encontrado)"},
+		{"a lint error", Result{ExitCode: 1, Output: "src/a.ts\n  3:1  error  'x' is not defined  no-undef"}, ""},
+		{"a test named after it", Result{ExitCode: 1, Output: "✕ shows command not found message when the slash command is unknown"}, ""},
+		{"passed", Result{Passed: true, Output: "sh: eslint: command not found"}, ""},
+	} {
+		if got := MissingTool(tc.r); got != tc.want {
+			t.Errorf("%s: MissingTool = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

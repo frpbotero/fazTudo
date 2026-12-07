@@ -79,6 +79,33 @@ func UnreachableBefore(r Result) string {
 	return line
 }
 
+// reMissingTool matches what a shell prints when the program a command calls
+// is not installed: sh and bash ("sh: eslint: command not found", "sh: 1:
+// ng: not found"), zsh ("command not found: ng") and cmd.exe.
+var reMissingTool = regexp.MustCompile(`(?i)(: command not found\b|\bcommand not found: \S+|^\S*sh: (\d+: )?\S+: not found\s*$|is not recognized as an internal or external command)`)
+
+// MissingTool returns the output line showing the command could not start
+// because a program it calls is not installed, or "" otherwise. Exit status
+// 127 is the shell's own code for it. Usually the project's dependencies are
+// not installed where the command ran: no edit to the code can fix that, so
+// the failure is the environment's.
+func MissingTool(r Result) string {
+	if r.Passed || r.TimedOut {
+		return ""
+	}
+	for _, text := range []string{r.Evidence, r.Output} {
+		for _, l := range strings.Split(text, "\n") {
+			if l = strings.TrimSpace(l); reMissingTool.MatchString(l) {
+				return clipLine(l, 160)
+			}
+		}
+	}
+	if r.ExitCode == 127 {
+		return "código de saída 127 (comando não encontrado)"
+	}
+	return ""
+}
+
 func unreachableLine(text string) string {
 	for _, l := range strings.Split(text, "\n") {
 		if reUnreachable.MatchString(l) {
