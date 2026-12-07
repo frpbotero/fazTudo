@@ -25,6 +25,7 @@ func renderPendencies(run Run) string {
 		return len(fps) > 0 && !slices.ContainsFunc(fps, func(f string) bool { return !pendingCauses[f] })
 	}
 
+	seenIssues, seenChecks := map[string]bool{}, map[string]bool{}
 	addStep := func(prefix string, s Step) {
 		switch s.Status {
 		case StepWarning, StepFailed, StepCanceled:
@@ -37,9 +38,10 @@ func renderPendencies(run Run) string {
 			fmt.Fprintf(&b, "\n%s\n", s.Error)
 		}
 		for _, is := range s.Issues {
-			if covered(is) {
-				continue // listed once, grouped, under Causas
+			if covered(is) || seenIssues[issueKey(is)] {
+				continue // listed once: grouped under Causas, or by an earlier gate
 			}
+			seenIssues[issueKey(is)] = true
 			fmt.Fprintf(&b, "- %s%s%s\n", severityTag(is.Severity), is.Description, locationSuffix(is.Location))
 		}
 		for _, f := range s.Findings {
@@ -50,7 +52,8 @@ func renderPendencies(run Run) string {
 			fmt.Fprintf(&b, "- [%s] %s (`%s`)\n", f.Check, f.Message, loc)
 		}
 		for _, c := range s.Checks {
-			if !c.Passed {
+			if !c.Passed && !seenChecks[c.Name] {
+				seenChecks[c.Name] = true
 				fmt.Fprintf(&b, "- Verificação `%s` falhou\n", c.Name)
 			}
 		}
@@ -59,6 +62,7 @@ func renderPendencies(run Run) string {
 	for _, st := range run.Stories {
 		before := b.Len()
 		pendingCauses = map[string]bool{}
+		seenIssues, seenChecks = map[string]bool{}, map[string]bool{}
 		for _, c := range st.Causes {
 			if _, pending := causeLabels[c.Status]; pending {
 				pendingCauses[c.Fingerprint] = true
@@ -98,6 +102,7 @@ func renderPendencies(run Run) string {
 			b.Truncate(before)
 		}
 	}
+	seenIssues, seenChecks = map[string]bool{}, map[string]bool{}
 	for _, s := range []*Step{&run.Discovery, run.Analysis} {
 		if s != nil {
 			addStep("Execução: ", *s)
@@ -121,12 +126,13 @@ func renderPendencies(run Run) string {
 
 // causeLabels name what kept a cause open, for whoever picks it up.
 var causeLabels = map[string]string{
-	causePending:    "persistiu após as tentativas",
-	causeBlocked:    "bloqueada",
-	causeHuman:      "para revisão humana",
-	causeInherited:  "herdada de US anterior",
-	causeInfra:      "infraestrutura",
-	causeUnverified: "não reverificada",
+	causePending:     "persistiu após as tentativas",
+	causeBlocked:     "bloqueada",
+	causeHuman:       "para revisão humana",
+	causeInherited:   "herdada de US anterior",
+	causeInfra:       "infraestrutura",
+	causeUnverified:  "não reverificada",
+	causePreexisting: "preexistente na base",
 }
 
 // causeGroup is the pending causes of one source with one status: the many

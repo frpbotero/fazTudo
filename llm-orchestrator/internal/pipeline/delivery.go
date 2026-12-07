@@ -202,12 +202,26 @@ func lastChecks(steps []Step) []quality.Result {
 // pendingIssues are what the story's gates could not get fixed.
 func pendingIssues(steps []Step) []Issue {
 	var out []Issue
+	seen := map[string]bool{}
 	for _, s := range steps {
-		if s.Status == StepWarning || s.Status == StepFailed {
-			out = append(out, s.Issues...)
+		if s.Status != StepWarning && s.Status != StepFailed {
+			continue
+		}
+		for _, is := range s.Issues {
+			// Each gate after a failing command re-runs it and settles the
+			// same failure: it is one pending item, not one per gate.
+			if key := issueKey(is); !seen[key] {
+				seen[key] = true
+				out = append(out, is)
+			}
 		}
 	}
 	return out
+}
+
+// issueKey identifies an issue across steps: where it is and what causes it.
+func issueKey(is Issue) string {
+	return is.Location + "\x00" + strings.Join(issueCauses(is), ",")
 }
 
 // withReason is the value followed by its reason in parentheses, or the value

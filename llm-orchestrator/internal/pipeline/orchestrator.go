@@ -550,6 +550,9 @@ type session struct {
 	// keeps the ones the run started from.
 	bases     map[string]string
 	realBases map[string]string
+	// depsFrom is the checkout whose installed dependencies worktrees link
+	// to: the one the run started in. Empty there, where it is repo itself.
+	depsFrom string
 }
 
 func (ss *session) rules() rules {
@@ -1261,7 +1264,7 @@ func (o *Orchestrator) afterAgent(ctx context.Context, ss *session, st *storySta
 	// Removing a versioned file can be the task (a feature taken out), so it
 	// is not refused; it is never silent either, for the review to weigh.
 	deleted, _ := ss.git.DeletedPaths(ctx)
-	c, err := ss.git.CommitAll(ctx, fmt.Sprintf("faztudo(%s): %s", storyLabel(st.sc.Story), title), dependencyPaths(ss.git.Nested())...)
+	c, err := ss.git.CommitAll(ctx, fmt.Sprintf("faztudo(%s): %s", storyLabel(st.sc.Story), title), dependencyPaths(ss.repo, ss.git.Nested())...)
 	switch {
 	case err != nil:
 		o.logf(LevelWarn, "Commit de \"%s\" falhou: %v.", title, err)

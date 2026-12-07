@@ -866,3 +866,41 @@ func TestIgnoredPathsAsksTheOwningRepository(t *testing.T) {
 		t.Errorf("nothing ignored: %v, %v", none, err)
 	}
 }
+
+func TestAddedLinesSinceACommit(t *testing.T) {
+	requireGit(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	write(t, dir, "app/a.ts", "one\ntwo\nthree\n")
+	write(t, dir, "app/b.ts", "keep\n")
+	if _, _, err := Open(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	// A worktree of a subfolder: paths are relative to it, as the pipeline's.
+	r := At(filepath.Join(dir, "app"))
+	start, err := r.Head(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "app/a.ts", "one\nTWO\nthree\nfour\nfive\n") // line 2 changed, 4-5 added
+	if _, err := r.CommitAll(ctx, "parte"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "app/a.ts", "zero\none\nTWO\nthree\nfour\nfive\n") // uncommitted: line 1
+	write(t, dir, "app/new.ts", "novo\n")
+	write(t, dir, "app/b.ts", "keep\n") // touched, unchanged
+
+	got, err := r.AddedLines(ctx, start, []string{"a.ts", "b.ts", "new.ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got["a.ts"], []int{1, 3, 5, 6}) {
+		t.Errorf("a.ts = %v", got["a.ts"])
+	}
+	if lines, ok := got["new.ts"]; !ok || lines != nil {
+		t.Errorf("an untracked file is new as a whole: %v %v", lines, ok)
+	}
+	if _, ok := got["b.ts"]; ok {
+		t.Errorf("b.ts added nothing: %v", got)
+	}
+}

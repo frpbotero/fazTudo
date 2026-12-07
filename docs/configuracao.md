@@ -22,6 +22,7 @@ opcional: o que faltar usa o padrão. Exemplos prontos em [exemplos/](exemplos/)
 | `decisions_first` | `false` | roda o Passo 0 de todas as US antes de desenvolver qualquer uma e reúne as decisões de produto em aberto; `faztudo decisions --json` gera o formulário e `faztudo answer --file` responde todas de uma vez. As US sem pergunta seguem; pergunta que surgir depois é assumida (opção recomendada) e listada para revisão |
 | `env_setup` | — | comandos `{name, run}` que sobem o que os testes precisam (ex.: `docker compose up -d --wait`); rodam uma vez, antes da primeira US |
 | `env_reset` | — | comandos que devolvem o estado de teste ao limpo (ex.: recriar o banco de teste); rodam antes de cada US, para que uma US fora da base não deixe nada para a seguinte |
+| `worktree_setup` | — | comandos que preparam cada worktree nova depois que o FazTudo liga ou instala as dependências (ex.: `npx prisma generate`). Use quando o projeto precisa de scripts de ciclo de vida, cliente gerado ou um gerenciador de pacotes que o FazTudo não conhece. Com ele, a falta de dependências na base não para a execução |
 | `migration_checks` | — | comandos de migration em banco descartável |
 | `benchmark_checks` | — | saída bruta lida pelo especialista de desempenho |
 | `benchmarks` | — | linha de base × candidato; veja o README do orquestrador |
@@ -74,6 +75,27 @@ Valores fora do intervalo são recusados com a mensagem do campo; nada é aplica
 
 `faztudo doctor --repo DIR` confere, sem chamar nenhum modelo, o que faria uma US falhar por motivo
 que não é dela: comandos ausentes, testes sem relatório por caso, migrations sem verificação,
-ambiente que o FazTudo não prepara nem limpa. Em seguida roda `env_setup`, `env_reset`, os comandos
+ambiente que o FazTudo não prepara nem limpa, pacotes sem dependências instaladas. Em seguida roda `env_setup`, `env_reset`, os comandos
 do projeto e os de migration no código atual, e separa falha de ambiente de falha do código.
 Sai com código 1 quando há erro. `--static` só lê a configuração; `--json` dá o resultado estruturado.
+
+## Dependências nas worktrees
+
+O git deixa `node_modules`, `.venv` e `venv` fora de cada worktree. Para cada pacote (a raiz, as
+pastas de primeiro nível e os repositórios aninhados, as mesmas em que os comandos rodam), o
+FazTudo:
+
+1. mantém a pasta, se ela já existe;
+2. liga a pasta do repositório, se o lockfile é idêntico ao dele, o que não custa nada;
+3. senão, instala a partir do lockfile, sem scripts de ciclo de vida: `npm ci --ignore-scripts`,
+   `pnpm`/`yarn`/`bun install --frozen-lockfile --ignore-scripts` ou `uv sync --frozen`;
+4. senão, avisa.
+
+Um pacote sem dependências declaradas não precisa de nada. Um pacote sem lockfile próprio é coberto
+pelo `node_modules` da raiz (workspaces). Antes de cada verificação, se a US mudou o lockfile, o
+link é trocado por uma instalação.
+
+Antes da primeira US, o FazTudo instala no repositório o que falta e tem lockfile. Se um pacote em
+que os comandos rodam ficar sem dependências, a execução para antes de chamar qualquer agente. Um
+comando que sai com "command not found" (código 127) conta como falha de ambiente: na linha de base
+para a US, e na verificação encerra o portão sem rodada de correção.

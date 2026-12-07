@@ -138,6 +138,11 @@ type Policy struct {
 	// such as recreating the test database; they run before each story, so
 	// a story kept out of the base leaves nothing behind for the next.
 	EnvReset []quality.Command `json:"env_reset,omitempty"`
+	// WorktreeSetup are the commands that prepare each new worktree, after
+	// FazTudo links or installs the dependencies its lockfiles pin: for a
+	// project whose dependencies need more (lifecycle scripts, generated
+	// clients, a package manager FazTudo does not know).
+	WorktreeSetup []quality.Command `json:"worktree_setup,omitempty"`
 	// DecisionsFirst runs Passo 0 for every story before any is developed
 	// and gathers the open product decisions, so the user answers them all
 	// at once instead of one stop per story.
@@ -305,6 +310,9 @@ func (p Policy) Normalize() Policy {
 	if len(p.EnvReset) == 0 {
 		p.EnvReset = nil
 	}
+	if p.WorktreeSetup = normalizeCommands(p.WorktreeSetup); len(p.WorktreeSetup) == 0 {
+		p.WorktreeSetup = nil
+	}
 	p.Sessions = strings.ToLower(strings.TrimSpace(p.Sessions))
 	if p.Sessions == SessionsAuto {
 		p.Sessions = ""
@@ -454,8 +462,8 @@ func (p Policy) Validate() error {
 	if len(p.MigrationChecks) > maxChecks || len(p.BenchmarkChecks) > maxChecks {
 		return fmt.Errorf("no máximo %d comandos de migration e %d de benchmark", maxChecks, maxChecks)
 	}
-	if len(p.EnvSetup) > maxChecks || len(p.EnvReset) > maxChecks {
-		return fmt.Errorf("no máximo %d comandos de preparo e %d de limpeza do ambiente", maxChecks, maxChecks)
+	if len(p.EnvSetup) > maxChecks || len(p.EnvReset) > maxChecks || len(p.WorktreeSetup) > maxChecks {
+		return fmt.Errorf("no máximo %d comandos de preparo do ambiente, de limpeza e de preparo da worktree", maxChecks)
 	}
 	if !slices.Contains([]string{"", DecisionsAsk, DecisionsAssume}, p.Decisions) {
 		return fmt.Errorf("decisions desconhecido: %q (use %q ou %q)", p.Decisions, DecisionsAsk, DecisionsAssume)
@@ -469,7 +477,7 @@ func (p Policy) Validate() error {
 	if !slices.Contains([]string{"", ReservationsBlock, ReservationsStack}, p.Reservations) {
 		return fmt.Errorf("reservations desconhecido: %q (use %q ou %q)", p.Reservations, ReservationsBlock, ReservationsStack)
 	}
-	for _, c := range slices.Concat(p.Checks, p.MigrationChecks, p.BenchmarkChecks, p.EnvSetup, p.EnvReset) {
+	for _, c := range slices.Concat(p.Checks, p.MigrationChecks, p.BenchmarkChecks, p.EnvSetup, p.EnvReset, p.WorktreeSetup) {
 		if len(c.Run) > maxCommandLen || len(c.Name) > 120 {
 			return fmt.Errorf("comando muito longo: %q", c.Name)
 		}

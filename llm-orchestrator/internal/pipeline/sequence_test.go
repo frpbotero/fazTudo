@@ -427,3 +427,56 @@ func TestSequentialPolicyRunsOneStoryAtATimeWithoutAnalysis(t *testing.T) {
 		t.Error("each story must still be merged into the base")
 	}
 }
+
+// The MiseOS layout: packages are plain folders of one repository, with
+// their dependencies installed in the checkout. Every story worktree must
+// find them, and the links must never be committed: a "node_modules/" ignore
+// rule does not cover a link.
+func TestStoryWorktreesOfAMonorepoGetTheInstalledDependencies(t *testing.T) {
+	exec := &fakeExecutor{outputs: map[string][]string{AnalysisStage.Role: {independentPair}}}
+	o, repo := newParallelStoryTest(t, exec)
+	writeFile(t, repo, ".gitignore", "node_modules/\n")
+	writeFile(t, repo, "api/package.json", `{"scripts":{"lint":"eslint ."},"devDependencies":{"eslint":"9"}}`)
+	writeFile(t, repo, "api/package-lock.json", `{"lockfileVersion":3}`)
+	writeFile(t, repo, "api/node_modules/.bin/eslint", "#!/bin/sh\n")
+	policy := o.ws.Policy()
+	policy.Checks = []quality.Command{{Name: "api: lint", Run: "cd api && npm run lint"}}
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var missing []string
+	exec.onCall = func(req provider.Request) {
+		m := storyMarker(req.Prompt)
+		if m == "" || req.Role != "ra" {
+			return
+		}
+		if _, err := os.Stat(filepath.Join(req.WorkDir, "api/node_modules/.bin/eslint")); err != nil {
+			mu.Lock()
+			missing = append(missing, m)
+			mu.Unlock()
+		}
+		writeFile(t, req.WorkDir, "api/"+m+".ts", m+"\n")
+	}
+
+	_ = o.Start(twoIndependent())
+	run := waitDone(t, o)
+
+	if run.Result != ResultSucceeded {
+		t.Fatalf("result = %s, logs: %+v", run.Result, run.Logs)
+	}
+	if len(missing) != 0 {
+		t.Fatalf("worktrees without api/node_modules: %v", missing)
+	}
+	for _, st := range run.Stories {
+		if files := gitOut(t, repo, "ls-tree", "-r", "--name-only", st.Branch); strings.Contains(files, "node_modules") {
+			t.Errorf("%s committed the dependency link:\n%s", st.Branch, files)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(repo, "api/node_modules/.bin/eslint")); err != nil {
+		t.Errorf("the base's dependencies must stay: %v", err)
+	}
+	if !hasLog(run, "Dependências da base ligadas: api/node_modules") {
+		t.Errorf("no link log: %+v", run.Logs)
+	}
+}

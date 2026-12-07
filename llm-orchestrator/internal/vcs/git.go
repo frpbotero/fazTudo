@@ -835,6 +835,63 @@ func (r *Repo) AddExistingWorktree(ctx context.Context, path, branch string) err
 	})
 }
 
+// AddedLines maps each of paths (relative to the directory) to the line
+// numbers the working tree added or changed since from. A file git does not
+// track yet, or one inside a nested repository, maps to nil: all of it is new
+// as far as the caller can tell. A file with no added line is left out.
+func (r *Repo) AddedLines(ctx context.Context, from string, paths []string) (map[string][]int, error) {
+	out := map[string][]int{}
+	var local []string
+	for _, p := range paths {
+		if slices.ContainsFunc(r.nested, func(n string) bool { return strings.HasPrefix(p, n+"/") }) {
+			out[p] = nil
+			continue
+		}
+		local = append(local, p)
+	}
+	if len(local) == 0 {
+		return out, nil
+	}
+	diff, err := r.git(ctx, append([]string{"diff", "-U0", "--no-color", "--no-ext-diff", "--relative", from, "--"}, local...)...)
+	if err != nil {
+		return nil, err
+	}
+	file := ""
+	for _, line := range strings.Split(diff, "\n") {
+		switch {
+		case strings.HasPrefix(line, "+++ "):
+			file = strings.Trim(strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/"), `"`)
+			if file == "/dev/null" {
+				file = ""
+			}
+		case file != "" && strings.HasPrefix(line, "@@"):
+			if m := reHunk.FindStringSubmatch(line); m != nil {
+				start, _ := strconv.Atoi(m[1])
+				n := 1
+				if m[2] != "" {
+					n, _ = strconv.Atoi(m[2])
+				}
+				for i := range n {
+					out[file] = append(out[file], start+i)
+				}
+			}
+		}
+	}
+	untracked, err := r.git(ctx, append([]string{"ls-files", "--others", "--exclude-standard", "--"}, local...)...)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range strings.Split(strings.TrimSpace(untracked), "\n") {
+		if p != "" {
+			out[p] = nil
+		}
+	}
+	return out, nil
+}
+
+// reHunk reads the new side of a unified diff hunk header.
+var reHunk = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))? @@`)
+
 // Diff returns the patch between two commits, capped in size.
 func (r *Repo) Diff(ctx context.Context, from, to string, max int) (string, error) {
 	out, err := r.git(ctx, "diff", "--no-color", "--no-ext-diff", "--submodule=diff", from, to, "--")
