@@ -2,11 +2,13 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/shellenv"
 	"llm-orchestrator/internal/workspace"
 )
 
@@ -26,6 +28,7 @@ func TestDiagnosisNamesTheGapsInTheConfiguration(t *testing.T) {
 	writeFile(t, repo, "api/src/database/migrations/001-inicial.ts", "export class Inicial {}\n")
 	policy := workspace.DefaultPolicy()
 	policy.Git = false
+	policy.Reservations = workspace.ReservationsBlock // chosen: the doctor says what it costs
 	checks := []quality.Command{
 		{Name: "lint", Run: "npm run lint"},
 		{Name: "api: test:e2e", Run: "cd api && npm run test:e2e"},
@@ -58,7 +61,7 @@ func TestDiagnosisNamesTheGapsInTheConfiguration(t *testing.T) {
 	policy.EnvSetup = []quality.Command{{Name: "subir", Run: "docker compose up -d"}}
 	policy.EnvReset = []quality.Command{{Name: "limpar", Run: "make db-reset"}}
 	policy.MigrationChecks = []quality.Command{{Name: "aplicar", Run: "npm run migration:run"}}
-	policy.Reservations = workspace.ReservationsStack
+	policy.Reservations = "" // the default stacks
 	checks = []quality.Command{
 		{Name: "lint", Run: "npm run lint"},
 		{Name: "api: test", Run: "cd api && npm test -- --json --outputFile=r.json", Report: &quality.ReportSpec{Format: quality.ReportJest, Path: "r.json"}},
@@ -74,6 +77,24 @@ func TestDiagnosisNamesTheGapsInTheConfiguration(t *testing.T) {
 	diagnoseConfig(&d, repo, policy, nil)
 	if d.Ready() || findingTitled(d, "Nenhum comando de verificação") == nil {
 		t.Errorf("no command at all blocks: %+v", d.Findings)
+	}
+}
+
+// The checks auto_checks builds for known runners write a per-case report:
+// the doctor warns only about the ones it could not classify.
+func TestDiagnosisAcceptsTheReportsOfSuggestedChecks(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, repo, "api/package.json", `{"scripts":{"test":"jest"}}`)
+	writeFile(t, repo, "web/package.json", `{"scripts":{"test":"mocha"}}`)
+	policy := workspace.DefaultPolicy()
+	policy.Git = false
+	var d Diagnosis
+	diagnoseConfig(&d, repo, policy, quality.Suggest(repo))
+	if f := findingTitled(d, "api: test não grava relatório"); f != nil {
+		t.Errorf("a Jest check with its report was flagged: %+v", f)
+	}
+	if findingTitled(d, "web: test não grava relatório") == nil {
+		t.Errorf("an unclassified runner must still be flagged: %+v", d.Findings)
 	}
 }
 
@@ -145,6 +166,7 @@ func TestDiagnosisFindsPackagesWithoutDependencies(t *testing.T) {
 	writeFile(t, repo, "docs/package.json", `{"devDependencies":{"vitepress":"1"}}`) // no command runs there
 	policy := workspace.DefaultPolicy()
 	policy.Git = false
+	policy.Reservations = workspace.ReservationsBlock // chosen: the doctor says what it costs
 	checks := []quality.Command{{Name: "api: lint", Run: "cd api && npm run lint"}, {Name: "web: build", Run: "cd web && npm run build"}}
 
 	var d Diagnosis
@@ -161,5 +183,23 @@ func TestDiagnosisFindsPackagesWithoutDependencies(t *testing.T) {
 	}
 	if d.Ready() {
 		t.Error("a package that cannot get its dependencies blocks")
+	}
+}
+
+// The diagnosis says whether the commands got the login shell's PATH, the
+// cause of "command not found" in an app launched from Finder.
+func TestDiagnosisReportsTheLoginShellPath(t *testing.T) {
+	var d Diagnosis
+	diagnoseShell(&d, shellenv.Env{Disabled: true})
+	if len(d.Findings) != 0 {
+		t.Fatalf("disabled shell must add nothing: %+v", d.Findings)
+	}
+	diagnoseShell(&d, shellenv.Env{Shell: "/bin/zsh", Added: 4})
+	if f := findingTitled(d, "carregado (4 entradas novas)"); f == nil || f.Level != DiagnosisOK {
+		t.Fatalf("findings = %+v", d.Findings)
+	}
+	diagnoseShell(&d, shellenv.Env{Shell: "/bin/zsh", Err: errors.New("/bin/zsh não terminou a tempo")})
+	if f := findingTitled(d, "não carregado"); f == nil || f.Level != DiagnosisWarn || !strings.Contains(f.Fix, "/bin/zsh -ilc") {
+		t.Fatalf("findings = %+v", d.Findings)
 	}
 }

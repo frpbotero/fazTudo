@@ -99,6 +99,46 @@ func promotable(st StoryRun, policy workspace.Policy) string {
 	return "sem validação executada (configure os comandos do projeto ou permita promover sem validação)"
 }
 
+// stackable reports whether a finished story that may not enter the base
+// goes to the review stack instead: approved with reservations, or with an
+// inconclusive validation. Inconclusive is not a rejection: no gate failed,
+// one only lacked a verdict, and blocking it took every dependent out of
+// the run; on the stack a person settles the doubt while the dependents
+// build on it. A rejected story never goes there, and neither does an
+// inconclusive one no executable gate approved, which proves nothing.
+func stackable(st StoryRun, policy workspace.Policy) bool {
+	if !policy.StackReservations() || (st.Status != StepDone && st.Status != StepWarning) {
+		return false
+	}
+	switch st.Validation {
+	case ValidationReserved:
+		return true
+	case ValidationInconclusive:
+		return slices.ContainsFunc(st.Steps, func(s Step) bool { return s.Executable && s.Validation == ValidationPassed })
+	}
+	return false
+}
+
+// inconclusiveDoubt reports whether what sends a story to the stack is an
+// inconclusive validation, its own or a gate's, rather than open issues.
+func inconclusiveDoubt(st StoryRun) bool {
+	return st.Validation == ValidationInconclusive ||
+		slices.ContainsFunc(st.Steps, func(s Step) bool { return s.Validation == ValidationInconclusive })
+}
+
+// toStack opens the review stack, if needed, for a stackable story and says
+// why a story whose validation was inconclusive goes there instead of being
+// kept out. It returns false when the run was failed.
+func (o *Orchestrator) toStack(ctx context.Context, ss *session, label string, st StoryRun) bool {
+	if !o.openStack(ctx, ss) {
+		return false
+	}
+	if inconclusiveDoubt(st) {
+		o.logf(LevelWarn, "%s validação inconclusiva: vai para a pilha de revisão (branch %s); as dependentes seguem sobre ela.", label, ss.bases["."])
+	}
+	return true
+}
+
 // verifyCandidate runs the project commands on the candidate checked out in
 // ss.repo, from the cheapest layer, stopping at the first that fails. It
 // returns the results and why the candidate may not be promoted ("" when it
@@ -171,11 +211,12 @@ func (o *Orchestrator) promoteStory(ctx context.Context, ss *session, st *storyS
 	}
 	label := storyLabel(st.sc.Story)
 	p := Promotion{Stories: []string{label}, Branch: from, started: time.Now()}
-	reason := promotable(o.storyRun(st.si), ss.policy)
-	if o.storyRun(st.si).Validation == ValidationReserved && ss.policy.StackReservations() {
-		// Approved with reservations: it goes to the review stack, which
-		// stands in for the base from here on.
-		if !o.openStack(ctx, ss) {
+	run := o.storyRun(st.si)
+	reason := promotable(run, ss.policy)
+	if stackable(run, ss.policy) {
+		// Approved with reservations or inconclusive: it goes to the review
+		// stack, which stands in for the base from here on.
+		if !o.toStack(ctx, ss, label, run) {
 			return false
 		}
 		reason = ""

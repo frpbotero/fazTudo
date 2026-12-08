@@ -68,10 +68,11 @@ func setReservations(t *testing.T, o *Orchestrator, mode string) {
 	}
 }
 
-// Commands green and only a review left open: by default the story is
-// rejected and kept out, as before.
-func TestReviewLeftOpenRejectsByDefault(t *testing.T) {
+// Commands green and only a review left open: with the block policy the
+// story is rejected and kept out.
+func TestReviewLeftOpenRejectsWithBlock(t *testing.T) {
 	o, repo, _ := newReviewedTest(t, func() bool { return true })
+	setReservations(t, o, workspace.ReservationsBlock)
 	base := initRepo(t, repo)
 	_ = o.Start(StartOptions{Stories: threeStories[:1], Source: "Markdown"})
 	run := waitDone(t, o)
@@ -87,12 +88,12 @@ func TestReviewLeftOpenRejectsByDefault(t *testing.T) {
 	}
 }
 
-// With the stack policy, the same story is approved with reservations and
-// goes to a review stack; the story after it is built on the stack and lands
-// there too. The base receives nothing, and the repository ends on it.
+// With the stack policy (the default), the same story is approved with
+// reservations and goes to a review stack; the story after it is built on
+// the stack and lands there too. The base receives nothing, and the
+// repository ends on it.
 func TestReservedStoryOpensAStackTheNextStoriesBuildOn(t *testing.T) {
 	o, repo, _ := newReviewedTest(t, func() bool { return true })
-	setReservations(t, o, workspace.ReservationsStack)
 	base := initRepo(t, repo)
 	_ = o.Start(StartOptions{Stories: threeStories[:2], Source: "Markdown"})
 	run := waitDone(t, o)
@@ -126,10 +127,9 @@ func TestReservedStoryOpensAStackTheNextStoriesBuildOn(t *testing.T) {
 }
 
 // A command that fails is never a reservation: the story is rejected and no
-// stack opens, whatever the policy.
+// stack opens, even with the default stack policy.
 func TestFailedCommandIsNeverAReservation(t *testing.T) {
 	o, repo, _ := newReviewedTest(t, func() bool { return false })
-	setReservations(t, o, workspace.ReservationsStack)
 	initRepo(t, repo)
 	_ = o.Start(StartOptions{Stories: threeStories[:1], Source: "Markdown"})
 	run := waitDone(t, o)
@@ -244,5 +244,141 @@ func TestIssueOnlyAPersonCanSettleCallsNoFixer(t *testing.T) {
 	}
 	if p := renderPendencies(run); !strings.Contains(p, "(para revisão humana") || !strings.Contains(p, "confirmar com o cliente") {
 		t.Errorf("pending file:\n%s", p)
+	}
+}
+
+// qaWithoutEvidence approves US-1 without proving its scenario by any
+// executed case: the validation is inconclusive, nothing failed.
+const qaWithoutEvidence = `{"status":"approved","issues":[],"scenarios":[
+	{"criterion":"lista o catálogo","method":"e2e","status":"aceito","evidence":"a implementação lista"}]}`
+
+// dependentPair makes US-2 build on US-1.
+var dependentPair = fence(`{"stories": [
+	{"id": "US-1", "depends_on": []},
+	{"id": "US-2", "depends_on": ["US-1"]}]}`)
+
+// newInconclusiveTest is a git repository whose commands pass, whose QA
+// approves US-1 without evidence and where US-2 depends on US-1.
+func newInconclusiveTest(t *testing.T, sequential bool) (*Orchestrator, string) {
+	t.Helper()
+	o, repo, exec := newReviewedTest(t, func() bool { return true })
+	o.baseStages = []Stage{
+		{ID: "a", Title: "A", Role: "ra", Implementer: true},
+		{ID: "checks", Title: "Checks", Role: "gate", Verifier: true},
+		{ID: "acceptance", Title: "QA", Role: "qa", Gate: true, Acceptor: true, ReadOnly: true},
+	}
+	o.stages = o.baseStages
+	policy := o.ws.Policy()
+	policy.Sequential = sequential
+	if _, err := o.ws.SetPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	exec.answer = func(req provider.Request) string {
+		switch {
+		case req.Role == AnalysisStage.Role:
+			return dependentPair
+		case req.Role == "qa" && storyMarker(req.Prompt) == "um":
+			return fence(qaWithoutEvidence)
+		}
+		return ""
+	}
+	return o, repo
+}
+
+// Inconclusive is not a rejection: with the default policy the story goes to
+// the review stack, says why, and the story depending on it is built on the
+// stack instead of being skipped. The base receives nothing.
+func TestInconclusiveStoryGoesToTheStackAndItsDependentBuildsOnIt(t *testing.T) {
+	for _, sequential := range []bool{true, false} {
+		t.Run(map[bool]string{true: "sequential", false: "parallel"}[sequential], func(t *testing.T) {
+			o, repo := newInconclusiveTest(t, sequential)
+			base := initRepo(t, repo)
+			_ = o.Start(StartOptions{Stories: threeStories[:2], Source: "Markdown"})
+			run := waitDone(t, o)
+
+			one, two := run.Stories[0], run.Stories[1]
+			if one.Validation != ValidationInconclusive || one.Integration != IntegrationStacked || one.Status != StepWarning {
+				t.Fatalf("US-1 = %s %s %s (%s); logs %+v", one.Status, one.Validation, one.Integration, one.IntegrationNote, run.Logs)
+			}
+			if two.Status == StepSkipped || two.Integration != IntegrationStacked || two.Validation != ValidationPassed {
+				t.Fatalf("US-2 must run on top of US-1: %s %s %s (%s)", two.Status, two.Validation, two.Integration, two.IntegrationNote)
+			}
+			if run.Stack == nil || strings.Join(run.Stack.Stories, ",") != "US-1,US-2" {
+				t.Fatalf("stack = %+v", run.Stack)
+			}
+			stack := run.Stack.Branch
+			// Only the parallel flow reads the dependencies; the sequential
+			// one builds every story on the one before.
+			if _, ok := two.BuiltOn["US-1"]; !ok && !sequential {
+				t.Errorf("US-2 must record the stacked US-1 it was built on: %+v", two.BuiltOn)
+			}
+			if baseHas(t, repo, base, "um.txt") || baseHas(t, repo, base, "dois.txt") {
+				t.Error("the base must receive nothing once the stack opens")
+			}
+			if !baseHas(t, repo, stack, "um.txt") || !baseHas(t, repo, stack, "dois.txt") {
+				t.Error("the stack must hold both stories")
+			}
+			if !hasLog(run, "US-1 validação inconclusiva: vai para a pilha de revisão (branch "+stack+"); as dependentes seguem sobre ela.") {
+				t.Errorf("the reason must be logged: %+v", run.Logs)
+			}
+			if !strings.Contains(one.IntegrationNote, stack) || !strings.Contains(one.IntegrationNote, "aguardando revisão humana") {
+				t.Errorf("integration note = %q", one.IntegrationNote)
+			}
+			if d := renderStoryDelivery(run, one); !strings.Contains(d, "| Validação | inconclusiva |") || !strings.Contains(d, "aguardando revisão humana") {
+				t.Errorf("delivery:\n%s", d)
+			}
+			if p := renderPendencies(run); !strings.Contains(p, "inconclusiva; revise antes de levar à base") {
+				t.Errorf("pending file:\n%s", p)
+			}
+		})
+	}
+}
+
+// With an explicit block, an inconclusive story stays out of the base as
+// before, and the story depending on it does not run (the parallel flow is
+// the one that reads dependencies).
+func TestInconclusiveStoryStaysBlockedWithExplicitBlock(t *testing.T) {
+	o, repo := newInconclusiveTest(t, false)
+	setReservations(t, o, workspace.ReservationsBlock)
+	base := initRepo(t, repo)
+	_ = o.Start(StartOptions{Stories: threeStories[:2], Source: "Markdown"})
+	run := waitDone(t, o)
+
+	one, two := run.Stories[0], run.Stories[1]
+	if one.Validation != ValidationInconclusive || one.Integration != IntegrationBlocked || one.IntegrationNote != "validação inconclusiva" || run.Stack != nil {
+		t.Fatalf("US-1 = %s %s (%s), stack %+v", one.Validation, one.Integration, one.IntegrationNote, run.Stack)
+	}
+	if two.Status != StepSkipped || !strings.Contains(two.IntegrationNote, "depende de US-1, que não entrou na base") {
+		t.Errorf("US-2 = %s %q", two.Status, two.IntegrationNote)
+	}
+	if baseHas(t, repo, base, "um.txt") || hasLog(run, "vai para a pilha de revisão") {
+		t.Error("nothing may enter the base nor a stack")
+	}
+}
+
+func TestStackableTakesReservedAndInconclusiveNeverFailed(t *testing.T) {
+	passed := Step{ID: "checks", Validation: ValidationPassed, Executable: true}
+	missing := Step{ID: "migrations", Validation: ValidationInconclusive}
+	stack, block := workspace.DefaultPolicy(), workspace.DefaultPolicy()
+	block.Reservations = workspace.ReservationsBlock
+	pr := workspace.DefaultPolicy()
+	pr.SCM.Mode = workspace.SCMPullRequest
+	for name, tc := range map[string]struct {
+		run    StoryRun
+		policy workspace.Policy
+		want   bool
+	}{
+		"reserved":                     {StoryRun{Status: StepWarning, Validation: ValidationReserved}, stack, true},
+		"inconclusive, commands green": {StoryRun{Status: StepWarning, Validation: ValidationInconclusive, Steps: []Step{passed, missing}}, stack, true},
+		"inconclusive, nothing ran":    {StoryRun{Status: StepWarning, Validation: ValidationInconclusive, Steps: []Step{missing}}, stack, false},
+		"failed":                       {StoryRun{Status: StepWarning, Validation: ValidationFailed, Steps: []Step{passed}}, stack, false},
+		"passed goes to the base":      {StoryRun{Status: StepDone, Validation: ValidationPassed, Steps: []Step{passed}}, stack, false},
+		"explicit block":               {StoryRun{Status: StepWarning, Validation: ValidationInconclusive, Steps: []Step{passed, missing}}, block, false},
+		"pull request mode":            {StoryRun{Status: StepWarning, Validation: ValidationInconclusive, Steps: []Step{passed, missing}}, pr, false},
+		"not finished":                 {StoryRun{Status: StepFailed, Validation: ValidationInconclusive, Steps: []Step{passed, missing}}, stack, false},
+	} {
+		if got := stackable(tc.run, tc.policy); got != tc.want {
+			t.Errorf("%s: stackable = %v, want %v", name, got, tc.want)
+		}
 	}
 }

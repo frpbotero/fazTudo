@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"llm-orchestrator/internal/shellenv"
 )
 
 // ID identifies a provider in the API and configuration.
@@ -405,7 +407,9 @@ func (r ExecRunner) Run(ctx context.Context, inv Invocation) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, inv.CLI.Binary, inv.CLI.Args(inv)...)
+	// Found and run with the login shell's PATH: the CLIs and the tools
+	// their agents call live in nvm or Homebrew folders.
+	cmd := shellenv.Command(ctx, inv.CLI.Binary, inv.CLI.Args(inv)...)
 	cmd.Dir = inv.WorkDir
 	if inv.CLI.Stdin != nil {
 		cmd.Stdin = strings.NewReader(inv.CLI.Stdin(inv))

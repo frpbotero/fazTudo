@@ -17,8 +17,10 @@ const (
 	// a story blocked in Passo 0, or gates with no evidence to judge.
 	ValidationNotEvaluated Validation = "not_evaluated"
 	// ValidationReserved means every executable gate passed and only reviews
-	// left open issues or lacked evidence: approved with reservations, for a
-	// person to review. It exists only when the policy stacks such stories.
+	// left open issues (or Passo 0 assumed a product decision): approved
+	// with reservations, for a person to review. It exists only when the
+	// policy stacks such stories. An inconclusive story keeps its own label
+	// and also goes to the stack (see stackable).
 	ValidationReserved Validation = "reserved"
 )
 

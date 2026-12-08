@@ -359,6 +359,10 @@ func (o *Orchestrator) storyTask(ss *session, opts StartOptions, si int, resume 
 	if total := len(opts.Stories); total > 1 {
 		o.logf(LevelInfo, "Iniciando %s (%d de %d).", opts.Stories[si].Title, si+1, total)
 	}
+	if warning := o.storyRun(si).RerunWarning; warning != "" {
+		// Before any agent spends: the earlier runs stopped on the same cause.
+		o.logf(LevelWarn, "%s", warning)
+	}
 	st = &storyState{
 		si: si, started: started, sc: o.newStoryContext(si, opts, ss),
 		plan: fullPlan(o.stages, "default"),
@@ -620,9 +624,10 @@ func (o *Orchestrator) integrateWave(ctx context.Context, ss *session, opts Star
 		if run.Integration == IntegrationBlocked || run.Status == StepWaiting {
 			continue // already kept out by an unmet dependency, or not developed yet
 		}
-		if run.Validation == ValidationReserved && ss.policy.StackReservations() {
-			// Approved with reservations: the wave goes to the review stack.
-			if !o.openStack(ctx, ss) {
+		if stackable(run, ss.policy) {
+			// Approved with reservations or inconclusive: the wave goes to
+			// the review stack.
+			if !o.toStack(ctx, ss, storyLabel(opts.Stories[si]), run) {
 				return false
 			}
 			candidates = append(candidates, si)

@@ -95,6 +95,20 @@ func TestDeliveryPackageHasTheEvidenceAndNoSecret(t *testing.T) {
 	}
 }
 
+// A story in the review stack is not in the base: the index says where it
+// is and that it awaits a person's review.
+func TestDeliveryIndexSaysAStackedStoryAwaitsReview(t *testing.T) {
+	o, repo, _ := newDeliveryTest(t)
+	run := deliveryRun(repo, time.Now())
+	run.Stories[0].Validation, run.Stories[0].Integration = ValidationInconclusive, IntegrationStacked
+	run.Stories[0].IntegrationNote = "na pilha de revisão faztudo/pilha-x, aguardando revisão humana"
+	o.writeDelivery(run)
+	index, _ := os.ReadFile(filepath.Join(o.Snapshot().Delivery.Dir, "README.md"))
+	if !strings.Contains(string(index), "validação inconclusiva, integração stacked: na pilha de revisão faztudo/pilha-x, aguardando revisão humana") {
+		t.Errorf("README:\n%s", index)
+	}
+}
+
 func TestDeliveryPackagesAreRetained(t *testing.T) {
 	o, repo, config := newDeliveryTest(t)
 	policy := o.ws.Policy()
@@ -156,7 +170,7 @@ func TestDeliveryNamesEachScenarioByItsPlanID(t *testing.T) {
 		{Criterion: "extra", Scenario: "s", Status: ScenarioAccepted, Extra: true, Evidence: "src/a.ts:3"},
 	}}
 	md := renderStoryDelivery(Run{}, st)
-	for _, want := range []string{"- **aceito** AC-2 · recusa zero: quantidade 0 — UT-CART-02\n", "- **aceito** extra (fora do plano): s — src/a.ts:3\n"} {
+	for _, want := range []string{"- **aceito** AC-2 · recusa zero: quantidade 0 — UT-CART-02\n", "- **aceito** extra (fora do plano, informativo): s — src/a.ts:3\n"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("US-1.md lacks %q:\n%s", want, md)
 		}

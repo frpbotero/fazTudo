@@ -238,8 +238,10 @@ func qaScenarios(report string) []ScenarioResult {
 // scenario accepted without a proven case (or, for an inspection, without a
 // location) has no evidence; one whose cited case failed is rejected. A QA
 // scenario is tied to the plan by its ID, or by its text when it has none;
-// one with an ID the plan lacks is extra. Every planned scenario QA left out
-// has no evidence and is listed in ev.missing, to be asked for again.
+// one the plan lacks is extra. Every planned scenario QA left out has no
+// evidence and is listed in ev.missing, to be asked for again. Only the
+// scenarios that decide (see decides) make the acceptance inconclusive; any
+// rejected one, extra or not, requests changes.
 func (o *Orchestrator) judgeScenarios(ss *session, st *storyState, ev evaluation) evaluation {
 	run := o.storyRun(st.si)
 	results, missing := judgePlanned(st.plan.Acceptance, ev.scenarios, run.Trace, lastChecks(run.Steps))
@@ -266,7 +268,7 @@ func (o *Orchestrator) judgeScenarios(ss *session, st *storyState, ev evaluation
 		})
 	}
 	ev.verdict = verdict
-	unproven := slices.ContainsFunc(results, func(r ScenarioResult) bool { return r.Status == ScenarioNoEvidence })
+	unproven := slices.ContainsFunc(results, func(r ScenarioResult) bool { return r.decides() && r.Status == ScenarioNoEvidence })
 	ev.inconclusive = unproven && !verdict.NeedsChanges()
 	st.acceptedAt = time.Time{}
 	if !verdict.NeedsChanges() && !unproven && len(results) > 0 {
@@ -275,6 +277,14 @@ func (o *Orchestrator) judgeScenarios(ss *session, st *storyState, ev evaluation
 	o.updateStory(st.si, func(r *StoryRun) { r.Acceptance = slices.Clone(results) })
 	return ev
 }
+
+// decides reports whether the scenario's evidence weighs on the validation.
+// A scenario QA added outside the plan is advisory: the plan is what the
+// story promised, and QA's own ideas left without evidence once held 12 of
+// 12 accepted planned scenarios inconclusive. It is still listed with its
+// status, and a rejected one still requests changes: a failing case is a bug
+// whoever thought of the scenario.
+func (r ScenarioResult) decides() bool { return !r.Extra }
 
 // checkScenario holds one scenario to what ran. The model's status stands
 // only when the evidence agrees with it.
@@ -497,7 +507,8 @@ func luhn(s string) bool {
 }
 
 // judgePlanned holds QA's scenarios to the executed evidence and ties them
-// to the planned ones; missing are the planned scenarios QA left out. It
+// to the planned ones, marking the rest extra; missing are the planned
+// scenarios QA left out. It
 // depends only on its arguments, so a recorded run can be judged again.
 func judgePlanned(planned []AcceptanceScenario, scenarios []ScenarioResult, traces []quality.Trace, checks []quality.Result) (results []ScenarioResult, missing []AcceptanceScenario) {
 	results = make([]ScenarioResult, 0, len(scenarios)+len(planned))
@@ -508,8 +519,8 @@ func judgePlanned(planned []AcceptanceScenario, scenarios []ScenarioResult, trac
 		r := checkScenarioWith(s, traces, checks)
 		r.ID = strings.ToUpper(strings.TrimSpace(s.ID))
 		if r.ID != "" && !slices.ContainsFunc(planned, func(a AcceptanceScenario) bool { return a.ID == r.ID }) {
-			r.ID, r.Extra = "", true
-			r.Note = joinNonEmpty("cenário fora do plano", "; ", r.Note)
+			r.ID = ""
+			markExtra(&r, planned)
 		}
 		results = append(results, r)
 	}
@@ -531,5 +542,23 @@ func judgePlanned(planned []AcceptanceScenario, scenarios []ScenarioResult, trac
 			Status: ScenarioNoEvidence, Note: "cenário do plano que o QA não avaliou",
 		})
 	}
+	// What is still unbound was added by QA: the instructions ask it to
+	// leave its own scenarios without an ID.
+	for i := range results {
+		if results[i].ID == "" {
+			markExtra(&results[i], planned)
+		}
+	}
 	return results, missing
+}
+
+// markExtra marks a scenario the plan lacks as extra, and so advisory (see
+// decides). Without planned scenarios there is no plan to be outside of: QA's
+// scenarios, from the Passo 0 criteria, are the whole acceptance and decide.
+func markExtra(r *ScenarioResult, planned []AcceptanceScenario) {
+	if len(planned) == 0 || r.Extra {
+		return
+	}
+	r.Extra = true
+	r.Note = joinNonEmpty("cenário fora do plano (informativo)", "; ", r.Note)
 }

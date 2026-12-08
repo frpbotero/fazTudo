@@ -43,13 +43,17 @@ window.FazTudoEvidence = ({ esc }) => {
 
   function renderAcceptance(list) {
     if (!list?.length) return '';
-    const accepted = list.filter((a) => a.status === 'aceito').length;
+    // Scenarios QA added outside the plan are advisory: the count is the
+    // plan's, and they are listed apart from it in the summary.
+    const planned = list.filter((a) => !a.extra);
+    const accepted = planned.filter((a) => a.status === 'aceito').length;
+    const extras = list.length - planned.length;
     return `
       <details class="trace-all">
-        <summary>Aceitação funcional: ${accepted} de ${list.length} cenário(s) aceito(s)</summary>
+        <summary>Aceitação funcional: ${accepted} de ${planned.length} cenário(s) aceito(s)${extras ? ` · ${extras} fora do plano (informativo)` : ''}</summary>
         <table>${list.map((a) => `
           <tr>
-            <td>${a.id ? `<code>${esc(a.id)}</code> ` : ''}${esc(a.criterion)}${a.negative ? ' <span class="note">(negativo)</span>' : ''}<br><span class="note">${esc(a.scenario || '')}</span></td>
+            <td>${a.id ? `<code>${esc(a.id)}</code> ` : ''}${esc(a.criterion)}${a.negative ? ' <span class="note">(negativo)</span>' : ''}${a.extra ? ' <span class="note">(fora do plano, informativo)</span>' : ''}<br><span class="note">${esc(a.scenario || '')}</span></td>
             <td><span class="note" data-tone="${SCENARIO_TONE[a.status] || ''}">${esc(a.status)}</span></td>
             <td>${[...(a.tests || []), ...(a.commands || [])].map((t) => `<code>${esc(t)}</code>`).join(' ')} ${esc(a.evidence || '')}
               ${a.note ? `<br><span class="note">${esc(a.note)}</span>` : ''}

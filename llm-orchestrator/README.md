@@ -206,6 +206,9 @@ seguinte.
 - Por US, `usage` guarda chamadas, tokens e custo informado e estimado.
 - O pacote ganha `metrics.json` e uma tabela no índice com duração, fila, tempo de agentes, de
   verificação e de integração, rodadas de correção, pendências, tokens e revisão humana.
+- Uma US que já rodou 3 vezes ou mais e parou pela mesma causa nas duas últimas recebe um aviso no
+  log, antes de qualquer agente, e no cabeçalho da US, com o custo acumulado: revise a causa antes
+  de gastar de novo. O aviso não bloqueia a execução.
 - O tempo de revisão humana e de retrabalho entra só por registro manual: *Registrar tempo* em
   *Métricas* na US, ou `POST /api/pipeline/review-log` com `story`, `minutes`, `rework_minutes` e
   `note`. Nada é medido sem a pessoa informar.
@@ -485,7 +488,12 @@ janela ociosa no mesmo repositório não sobrescrever uma execução mais nova.
 **Pacote de entrega.** Ao fim de toda execução, o FazTudo grava em `entregas/<repo>/<data>/` (ao lado da
 configuração, fora do repositório) um pacote para quem revisa:
 
-- `README.md` lista as US e os conjuntos integrados;
+- `README.md` lista as US e os conjuntos integrados e abre com a **taxa de entrega**: quantas US
+  entraram na base, quantas estão na pilha de revisão e por que as outras ficaram fora, por uma
+  causa principal (`ambiente`, `evidência`, `revisão`, `código`, `cascata`, `decisão` ou `outro`),
+  ex.: "3 de 12 integrada(s) (25%) · 2 na pilha · 7 fora: 4 cascata, 2 evidência, 1 ambiente". O
+  mesmo resumo aparece no cabeçalho da execução no painel e na última linha do log, e o objeto
+  `delivery` de `metrics.json` traz a contagem e o resultado de cada US;
 - `<US>.md` traz critérios do Passo 0, casos da especificação com os casos executados, aceitação
   funcional, reprodução do bug, comandos da última verificação, pendências, commits (partida, último,
   base de cada dependência), branch, integração e a configuração efetiva de cada etapa (status,

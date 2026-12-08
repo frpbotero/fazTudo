@@ -1,11 +1,15 @@
 package pipeline
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/vcs"
 )
 
 // storyRoles are the agents a run called for its stories: discovery runs
@@ -32,10 +36,63 @@ func TestDependencyPathsCoverEveryPackage(t *testing.T) {
 
 	got := dependencyPaths(repo, []string{"libs/core"})
 
-	for _, want := range []string{"node_modules", ".venv", "miseos-api/node_modules", "miseos-front/node_modules", "libs/core/venv"} {
+	for _, want := range []string{"node_modules", ".venv", "miseos-api/node_modules", "miseos-front/node_modules", "libs/core/venv",
+		".faztudo/reports", "miseos-api/.faztudo/reports", "libs/core/.faztudo/reports"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("faltou %s em %v", want, got)
 		}
+	}
+}
+
+// The per-case reports the suggested checks write are no one's change: a
+// story's commit leaves them out with or without the local exclude rule,
+// and with it git ignores them in every worktree of the repository.
+func TestReportsStayOutOfCommits(t *testing.T) {
+	ctx := context.Background()
+	for _, excluded := range []bool{false, true} {
+		repo := t.TempDir()
+		writeFile(t, repo, "miseos-api/package.json", "{}")
+		initRepo(t, repo)
+		if excluded {
+			ignoreReports(repo, nil)
+		}
+		writeFile(t, repo, ".faztudo/reports/test.json", "{}")
+		writeFile(t, repo, "miseos-api/.faztudo/reports/test.json", "{}")
+		writeFile(t, repo, ".faztudo/skills/spec.md", "complemento")
+		writeFile(t, repo, "miseos-api/src/cart.ts", "export const a = 1;\n")
+		g, _, err := vcs.Open(ctx, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		c, err := g.CommitAll(ctx, "faztudo(US-1): carrinho", dependencyPaths(repo, nil)...)
+		if err != nil || c == nil {
+			t.Fatalf("excluded=%v: commit %+v, %v", excluded, c, err)
+		}
+		var files []string
+		for _, f := range c.Files {
+			files = append(files, f.Path)
+		}
+		slices.Sort(files)
+		if want := []string{".faztudo/skills/spec.md", "miseos-api/src/cart.ts"}; !slices.Equal(files, want) {
+			t.Errorf("excluded=%v: committed %v, want %v", excluded, files, want)
+		}
+	}
+
+	repo := t.TempDir()
+	writeFile(t, repo, "README.md", "x")
+	initRepo(t, repo)
+	ignoreReports(repo, nil)
+	ignoreReports(repo, nil) // idempotent
+	data, _ := os.ReadFile(filepath.Join(repo, ".git", "info", "exclude"))
+	if n := strings.Count(string(data), reportIgnore); n != 1 {
+		t.Fatalf("exclude file has the rule %d times:\n%s", n, data)
+	}
+	work := filepath.Join(t.TempDir(), "us-1")
+	gitOut(t, repo, "worktree", "add", "-q", "-b", "us-1", work)
+	writeFile(t, work, "web/.faztudo/reports/test.xml", "<x/>")
+	if out := gitOut(t, work, "status", "--porcelain", "--untracked-files=all"); out != "" {
+		t.Errorf("a worktree shows the reports: %q", out)
 	}
 }
 

@@ -255,6 +255,75 @@ func TestQAAnswerMatchesThePlannedScenarioByID(t *testing.T) {
 	}
 }
 
+// QA's own scenarios, outside the plan, are advisory: once 12 of 12 planned
+// scenarios were accepted and 5 extra ones without evidence held the story
+// inconclusive.
+func TestExtraScenarioWithoutEvidenceDoesNotHoldTheAcceptance(t *testing.T) {
+	o, exec, _ := newAcceptanceTest(t, fence(`{"status":"approved","issues":[],"scenarios":[
+		{"id":"AC-1","criterion":"adiciona item","method":"unitário","status":"aceito","tests":["UT-CART-01"]},
+		{"id":"AC-2","criterion":"recusa quantidade zero","method":"unitário","negative":true,"status":"aceito","tests":["UT-CART-01"]},
+		{"criterion":"remove item","method":"e2e","status":"sem evidência"},
+		{"id":"AC-9","criterion":"esvazia o carrinho","method":"e2e","status":"aceito","evidence":"a implementação esvazia"}]}`))
+	archWithTwoScenarios(o, exec)
+	_ = o.Start(realStory(cartDoc))
+	run := waitDone(t, o)
+	st := run.Stories[0]
+	if st.Validation != ValidationPassed || len(st.Acceptance) != 4 {
+		t.Fatalf("validation %s, acceptance %+v", st.Validation, st.Acceptance)
+	}
+	for _, extra := range st.Acceptance[2:] {
+		if !extra.Extra || extra.Status != ScenarioNoEvidence || !strings.Contains(extra.Note, "informativo") {
+			t.Errorf("an extra scenario stays listed, with its status, as advisory: %+v", extra)
+		}
+	}
+}
+
+func TestPlannedScenarioWithoutEvidenceStillHoldsTheAcceptance(t *testing.T) {
+	o, exec, _ := newAcceptanceTest(t, fence(`{"status":"approved","issues":[],"scenarios":[
+		{"id":"AC-1","criterion":"adiciona item","method":"unitário","status":"aceito","tests":["UT-CART-01"]},
+		{"id":"AC-2","criterion":"recusa quantidade zero","method":"e2e","negative":true,"status":"aceito","evidence":"a implementação recusa"},
+		{"criterion":"remove item","method":"inspeção","status":"aceito","evidence":"src/cart.ts:12"}]}`))
+	archWithTwoScenarios(o, exec)
+	_ = o.Start(realStory(cartDoc))
+	run := waitDone(t, o)
+	st := run.Stories[0]
+	if st.Validation != ValidationInconclusive || st.Acceptance[1].Status != ScenarioNoEvidence || st.Acceptance[1].Extra {
+		t.Fatalf("validation %s, acceptance %+v", st.Validation, st.Acceptance)
+	}
+}
+
+func TestRejectedExtraScenarioStillRequestsChanges(t *testing.T) {
+	o, exec, _ := newAcceptanceTest(t, fence(`{"status":"approved","issues":[],"scenarios":[
+		{"id":"AC-1","criterion":"adiciona item","method":"unitário","status":"aceito","tests":["UT-CART-01"]},
+		{"id":"AC-2","criterion":"recusa quantidade zero","method":"unitário","negative":true,"status":"aceito","tests":["UT-CART-01"]},
+		{"criterion":"remove item","scenario":"carrinho com 1 item","method":"unitário","status":"recusado","evidence":"não há remoção"}]}`))
+	archWithTwoScenarios(o, exec)
+	_ = o.Start(realStory(cartDoc))
+	run := waitDone(t, o)
+	st := run.Stories[0]
+	qa := st.Steps[stepIndex(st.Steps, "acceptance")]
+	if len(qa.Issues) != 1 || !strings.Contains(qa.Issues[0].Description, "remove item") {
+		t.Fatalf("a rejected extra scenario must request changes: %+v", qa.Issues)
+	}
+	if exec.count("fe") < 2 {
+		t.Errorf("the implementer was not asked to fix it: %d call(s)", exec.count("fe"))
+	}
+}
+
+// Without planned scenarios QA's are the whole acceptance, judged against
+// the Passo 0 criteria: none of them is extra, whatever ID QA gave it.
+func TestWithoutAPlanEveryScenarioDecides(t *testing.T) {
+	results, _ := judgePlanned(nil, []ScenarioResult{
+		{ID: "AC-1", Criterion: "adiciona item", Method: "e2e", Status: "aceito"},
+		{Criterion: "remove item", Method: "e2e", Status: "aceito"},
+	}, nil, nil)
+	for _, r := range results {
+		if r.Extra || !r.decides() || r.ID != "" {
+			t.Errorf("scenario = %+v", r)
+		}
+	}
+}
+
 func TestQAIsAskedOnlyForTheScenariosItLeftOut(t *testing.T) {
 	o, exec, _ := newAcceptanceTest(t, fence(`{"status":"approved","issues":[],"scenarios":[
 		{"id":"AC-1","criterion":"adiciona item","method":"unitário","status":"aceito","tests":["UT-CART-01"]}]}`))

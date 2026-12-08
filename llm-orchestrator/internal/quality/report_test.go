@@ -2,8 +2,10 @@ package quality
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +146,75 @@ func TestRunReadsTheReportOrSaysWhyNot(t *testing.T) {
 	}
 	if res := run(Command{Name: "plain", Run: "true"}); res.Report != nil {
 		t.Errorf("a command without report got %+v", res.Report)
+	}
+}
+
+// fakeRunner puts on PATH a package manager that writes report to the file
+// named by the flag after its "flag" prefix, but only when it gets the
+// arguments in the form want expects: npm needs "--", pnpm must not get it.
+func fakeRunner(t *testing.T, bin, name, wantArgs, flag, report string) {
+	t.Helper()
+	script := fmt.Sprintf(`#!/bin/sh
+[ "$*" = %s ] || { echo "argumentos inesperados: $*" >&2; exit 2; }
+for a; do case $a in %s*) out=${a#%s};; esac; done
+cat > "$out" <<'X'
+%s
+X
+`, shellQuote(wantArgs), flag, flag, report)
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The commands Suggest builds write their report where Run looks for it, in
+// a folder that does not exist yet, and the report never shows up as a
+// changed file.
+func TestSuggestedReportsAreReadWhereTheyAreWritten(t *testing.T) {
+	bin := t.TempDir()
+	fakeRunner(t, bin, "npm", "run test -- --json --outputFile=.faztudo/reports/test.json", "--outputFile=", jestJSON)
+	fakeRunner(t, bin, "pnpm", "run test --reporter=default --reporter=junit --outputFile.junit=.faztudo/reports/test.xml", "--outputFile.junit=", junitXML)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	root := t.TempDir()
+	write(t, root, "miseos-api/package.json", `{"scripts":{"test":"jest"}}`)
+	write(t, root, "miseos-front/package.json", `{"scripts":{"test":"vitest run"}}`)
+	write(t, root, "miseos-front/pnpm-lock.yaml", "")
+	before := FileClock(root)
+
+	checks := Suggest(root)
+	if len(checks) != 2 {
+		t.Fatalf("checks = %+v", checks)
+	}
+	for _, c := range checks {
+		res := Run(context.Background(), root, c, 30*time.Second)
+		if !res.Passed || !res.Report.Read() || len(res.Cases) == 0 {
+			t.Errorf("%s: passed %v, report %+v (%s)", c.Name, res.Passed, res.Report, res.Output)
+		}
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(c.Report.Path))); err != nil {
+			t.Errorf("%s: report not at %s", c.Name, c.Report.Path)
+		}
+	}
+	if changed := ChangedSince(root, before); len(changed) != 0 {
+		t.Errorf("reports listed as changes: %v", changed)
+	}
+}
+
+// Go test's events are the report; the output people and the failure parser
+// read is the text the tests printed.
+func TestGoJSONOutputReadsAsPlainText(t *testing.T) {
+	events := `{"Action":"run","Package":"shop/cart","Test":"TestCart"}
+{"Action":"output","Package":"shop/cart","Test":"TestCart","Output":"    cart_test.go:12: total = 3, want 4\n"}
+{"Action":"output","Package":"shop/cart","Test":"TestCart","Output":"--- FAIL: TestCart (0.00s)\n"}
+{"Action":"fail","Package":"shop/cart","Test":"TestCart","Elapsed":0.01}
+FAIL`
+	res := Run(context.Background(), t.TempDir(), Command{Name: "go", Run: "cat " + shellQuote(writeTemp(t, events)) + "; exit 1", Report: &ReportSpec{Format: ReportGoJSON}}, 30*time.Second)
+	if !res.Report.Read() || len(res.Cases) != 1 || res.Cases[0].Status != CaseFailed {
+		t.Fatalf("report %+v, cases %+v", res.Report, res.Cases)
+	}
+	if strings.Contains(res.Output, `"Action"`) || !strings.Contains(res.Output, "--- FAIL: TestCart") || !strings.HasSuffix(res.Output, "FAIL") {
+		t.Errorf("output = %q", res.Output)
+	}
+	if !slices.ContainsFunc(res.Failures, func(f Failure) bool { return f.Test == "TestCart" }) {
+		t.Errorf("failures = %+v", res.Failures)
 	}
 }
 

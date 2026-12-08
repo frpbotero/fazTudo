@@ -1,5 +1,6 @@
-// The review stack: where stories approved with reservations go, so the ones
-// after them are developed while a person reviews.
+// The review stack: where stories approved with reservations or with an
+// inconclusive validation go, so the ones after them are developed while a
+// person reviews.
 
 package pipeline
 
@@ -48,7 +49,7 @@ func (o *Orchestrator) openStack(ctx context.Context, ss *session) bool {
 		o.run.Stack = stack
 		o.mu.Unlock()
 		o.notify()
-		o.logf(LevelWarn, "Pilha de revisão %s aberta a partir de %s: recebe as US aprovadas com ressalvas e as seguintes. "+
+		o.logf(LevelWarn, "Pilha de revisão %s aberta a partir de %s: recebe as US aprovadas com ressalvas ou com validação inconclusiva e as seguintes. "+
 			"A base não recebe mais nada nesta execução; revise a pilha e faça o merge dela.", name, ss.bases["."])
 	}
 	o.useStack(ss, stack)
@@ -100,7 +101,7 @@ func (o *Orchestrator) landed(ss *session, stories []int) (Integration, string) 
 		}
 	}
 	o.mu.Unlock()
-	return IntegrationStacked, "na pilha de revisão " + branch
+	return IntegrationStacked, "na pilha de revisão " + branch + ", aguardando revisão humana"
 }
 
 // resumeStack puts a resumed run back on its review stack: the session's

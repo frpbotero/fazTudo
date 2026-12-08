@@ -189,6 +189,9 @@ func (o *Orchestrator) Snapshot() Run {
 	}
 	r.Integrations = slices.Clone(o.run.Integrations)
 	r.Resume = o.resumePointLocked()
+	// Derived, never stored state: a journal saved before the rate existed
+	// shows it too.
+	r.Rate = runRate(r)
 	return r
 }
 
@@ -268,6 +271,16 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	o.cancel = cancel
 	o.done = make(chan struct{})
+	// The repository's last run, still in memory or loaded from its journal,
+	// tells how each story ended before.
+	previous := map[string]StoryRun{}
+	if o.run.Repository == repo && o.run.Kind == "" && !o.run.DryRun && !opts.DryRun {
+		for _, st := range o.run.Stories {
+			if st.ID != "" {
+				previous[st.ID] = st
+			}
+		}
+	}
 	runs := make([]StoryRun, len(opts.Stories))
 	for i, st := range opts.Stories {
 		runs[i] = StoryRun{ID: st.ID, Title: st.Title, Status: StepPending, Steps: o.freshSteps()}
@@ -276,6 +289,10 @@ func (o *Orchestrator) Start(opts StartOptions) error {
 			runs[i].UsageAll, runs[i].Runs = &usage, len(p.runs)
 		}
 		runs[i].Runs++
+		if prev, ok := previous[st.ID]; ok {
+			carryHistory(&runs[i], prev)
+		}
+		runs[i].RerunWarning = rerunWarning(runs[i])
 	}
 	o.run = Run{
 		Running:    true,
@@ -681,13 +698,15 @@ func (o *Orchestrator) closeStory(ss *session, st *storyState, total int) {
 			// a simulation runs no command nor model.
 			r.Validation = ValidationNotEvaluated
 		}
-		if slices.ContainsFunc(r.Acceptance, func(a ScenarioResult) bool { return a.Status == ScenarioInvalidated }) {
+		if slices.ContainsFunc(r.Acceptance, func(a ScenarioResult) bool { return a.decides() && a.Status == ScenarioInvalidated }) {
 			r.Validation = worseValidation(r.Validation, ValidationInconclusive)
 		}
-		if ss.policy.StackReservations() && missingNote == "" && reservedOnly(r.Steps) &&
-			(r.Validation == ValidationFailed || r.Validation == ValidationInconclusive) {
-			// Commands, migrations and required stages all passed: what is
-			// left is a review's, for a person to settle.
+		if ss.policy.StackReservations() && reservedOnly(r.Steps) && r.Validation == ValidationFailed {
+			// Every executable gate passed and only a review failed: what is
+			// left is a review's, for a person to settle. An inconclusive
+			// story keeps its label, so the reason it goes to the stack
+			// stays visible (see stackable); a missing required stage is
+			// one more doubt for the same person, not a rejection.
 			r.Validation = ValidationReserved
 		}
 		if ss.policy.StackReservations() && r.Validation == ValidationPassed &&
@@ -935,6 +954,7 @@ func (o *Orchestrator) prepare(ctx context.Context, repo string, opts StartOptio
 	if initialised {
 		o.logf(LevelInfo, "Repositório git inicializado; o estado atual virou o commit inicial.")
 	}
+	ignoreReports(repo, g.Nested())
 	dirty, err := g.DirtyPaths(ctx)
 	if err == nil && len(dirty) > 0 {
 		var saved []string

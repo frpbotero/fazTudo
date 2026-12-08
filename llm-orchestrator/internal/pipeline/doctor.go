@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"llm-orchestrator/internal/quality"
+	"llm-orchestrator/internal/shellenv"
 	"llm-orchestrator/internal/vcs"
 	"llm-orchestrator/internal/workspace"
 )
@@ -75,6 +76,8 @@ func (o *Orchestrator) Diagnose(ctx context.Context, run bool) (Diagnosis, error
 		return Diagnosis{}, err
 	}
 	defer unlock()
+	// The commands run on the base: their reports must not leave it dirty.
+	ignoreReports(repo, nil)
 	ss := &session{repo: repo, policy: policy, checks: checks}
 	o.useSlots(policy)
 	o.diagnoseCommands(ctx, &d, ss)
@@ -131,10 +134,12 @@ func diagnoseConfig(d *Diagnosis, repo string, policy workspace.Policy, checks [
 			"env_reset está vazio: uma US que fique fora da base pode deixar migrations ou dados no banco de teste, e a seguinte falha na linha de base.",
 			"Configure env_reset com o comando que recria o banco de teste.")
 	}
-	if policy.Reservations == "" {
+	// Stack is the default: only a block the user chose keeps a doubtful
+	// story, and every story depending on it, out of the run.
+	if policy.Reservations == workspace.ReservationsBlock {
 		d.add(DiagnosisWarn, "Uma US reprovada só na revisão para as que dependem dela",
-			"reservations está em block: com todos os comandos verdes e uma revisão aberta, a US fica fora da base e as dependentes não rodam.",
-			`Use "reservations": "stack" para levá-la a uma pilha de revisão e seguir com as dependentes.`)
+			"reservations está em block: com todos os comandos verdes e uma revisão aberta ou uma validação inconclusiva, a US fica fora da base e as dependentes não rodam.",
+			`Remova "reservations" ou use "stack" (o padrão) para levá-la a uma pilha de revisão e seguir com as dependentes.`)
 	}
 }
 
@@ -207,6 +212,7 @@ func migrationPaths(repo string) []string {
 // diagnoseCommands runs the environment, project and migration commands on
 // the code as it is.
 func (o *Orchestrator) diagnoseCommands(ctx context.Context, d *Diagnosis, ss *session) {
+	diagnoseShell(d, shellenv.Get())
 	timeout := time.Duration(ss.policy.CheckTimeoutS) * time.Second
 	env := func(what string, commands []quality.Command) bool {
 		for _, c := range commands {
@@ -281,4 +287,19 @@ func commandFinding(c quality.Command, r quality.Result) DiagnosisFinding {
 		return DiagnosisFinding{DiagnosisOK, c.Name + " passou", fmt.Sprintf("%d caso(s) lidos do relatório.", r.Report.Passed+r.Report.Failed+r.Report.Skipped), ""}
 	}
 	return DiagnosisFinding{DiagnosisOK, c.Name + " passou", "", ""}
+}
+
+// diagnoseShell tells whether the commands get the login shell's PATH:
+// without it, an app launched from Finder misses what nvm or Homebrew
+// installed, and every command calling pnpm or tsc fails.
+func diagnoseShell(d *Diagnosis, e shellenv.Env) {
+	switch {
+	case e.Disabled:
+	case e.Err != nil:
+		d.add(DiagnosisWarn, "PATH do shell de login não carregado",
+			e.Err.Error()+". Os comandos rodam com o PATH atual e podem não encontrar pnpm, node ou tsc.",
+			"Confira se `"+e.Shell+" -ilc 'echo $PATH'` termina sem pedir nada, ou abra o FazTudo a partir de um terminal.")
+	default:
+		d.add(DiagnosisOK, fmt.Sprintf("PATH do shell de login carregado (%d entradas novas)", e.Added), "Shell: "+e.Shell+".", "")
+	}
 }

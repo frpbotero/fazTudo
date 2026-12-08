@@ -94,7 +94,9 @@ func ReplayRun(run Run, stages []Stage, stack bool) []StoryReplay {
 			}
 		}
 		v := storyValidation(steps)
-		if stack && reservedOnly(steps) && (v == ValidationFailed || v == ValidationInconclusive) {
+		// As closeStory: an inconclusive story keeps its label and goes to
+		// the stack as it is.
+		if stack && reservedOnly(steps) && v == ValidationFailed {
 			v = ValidationReserved
 		}
 		r.Replayed = v
@@ -136,7 +138,7 @@ func replayAcceptance(steps []Step, stage Stage, st StoryRun, plan Plan, stages 
 		return changes // no valid verdict was recorded: the outcome stands
 	case verdict.NeedsChanges() || slices.ContainsFunc(results, func(r ScenarioResult) bool { return r.Status == ScenarioRejected }):
 		steps[gate].Validation = ValidationFailed
-	case slices.ContainsFunc(results, func(r ScenarioResult) bool { return r.Status == ScenarioNoEvidence }):
+	case slices.ContainsFunc(results, func(r ScenarioResult) bool { return r.decides() && r.Status == ScenarioNoEvidence }):
 		steps[gate].Validation = ValidationInconclusive
 	default:
 		steps[gate].Validation = ValidationPassed
